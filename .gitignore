@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Downloaded match files stay on your own computer. See the README for why.
+data/
+
+# What a run writes by default. The simulated results that are kept live in docs/.
+results/

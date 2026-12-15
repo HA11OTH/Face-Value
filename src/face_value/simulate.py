@@ -1,0 +1,354 @@
+"""Simulated leagues where the right answer is known, to check the scorer itself.
+
+A back test that says "no edge" is only worth anything if it would have said "edge" when there
+was one. So the scorer is run on leagues made here, where the true probability of every result is
+known and so is how good each forecaster is.
+
+A league has teams whose attack and defence drift from week to week, a home advantage, Poisson
+goals, a double round robin each season, and a market. The market's price for a match is the true
+probability plus an error of a stated size, with a margin put on top and the odds rounded to two
+decimals, as a bookmaker's would be. A forecaster is the true probability plus an error of its
+own size. Then:
+
+* with the same error as the market, the scorer should find no difference, and should say so
+  about nineteen leagues in twenty (a 95% interval is wrong one time in twenty);
+* with a smaller error it should find that the forecaster beats the market, nearly every time;
+* with a larger error it should find that it is worse, nearly every time.
+
+The leagues are made up. They test the scorer, not any model's chance in a real league.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import math
+from collections import Counter
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.stats import poisson as poisson_dist
+
+from .analysis import MARKET, Analysis, analyse
+from .backtest import Backtest, walk_forward
+from .data import Match, Odds
+from .edges import simulate_pnl
+from .margin import METHODS, remove_margin
+from .models import default_models
+from .scoring import BEATS, HEADLINE, NEITHER, WORSE, WeekResampler, compare
+
+
+@dataclass(frozen=True)
+class SimConfig:
+    teams: int = 20
+    seasons: int = 4
+    strength_sd: float = 0.25  # spread of attack and of defence across teams, on the log scale
+    persistence: float = 0.998  # the share of a team's strength that carries into the next week
+    base_goals: float = 1.2  # goals for an average away side
+    home_advantage: float = 0.22
+    market_noise: float = 0.08  # size of the market's error in its log probabilities
+    margin: float = 0.05  # the bookmaker's margin, spread in proportion
+    start: dt.date = dt.date(2018, 8, 11)
+
+
+@dataclass
+class SimLeague:
+    matches: list[Match]  # in date order, each with the market's odds
+    truth: np.ndarray  # (n, 3) true outcome probabilities at kick-off
+    market: np.ndarray  # (n, 3) the market's probabilities before the margin goes on
+    final_attack: dict[str, float]
+    final_defence: dict[str, float]
+
+
+def _rounds(teams: int) -> list[list[tuple[int, int]]]:
+    """A single round robin by the circle method, alternating who is at home."""
+    order = list(range(teams))
+    out = []
+    for r in range(teams - 1):
+        pairs = []
+        for i in range(teams // 2):
+            a, b = order[i], order[teams - 1 - i]
+            pairs.append((a, b) if (r + i) % 2 == 0 else (b, a))
+        out.append(pairs)
+        order = [order[0], order[-1], *order[1:-1]]
+    return out
+
+
+def _outcome_probabilities(rate_home: float, rate_away: float, cap: int = 14) -> np.ndarray:
+    goals = np.arange(cap + 1)
+    grid = np.outer(poisson_dist.pmf(goals, rate_home), poisson_dist.pmf(goals, rate_away))
+    p = np.array([np.tril(grid, -1).sum(), np.trace(grid), np.triu(grid, 1).sum()])
+    return p / p.sum()
+
+
+def simulate_league(seed: int, config: SimConfig | None = None) -> SimLeague:
+    cfg = config or SimConfig()
+    if cfg.teams % 2:
+        raise ValueError("a league needs an even number of teams")
+    rng = np.random.default_rng(seed)
+    n = cfg.teams
+    names = [f"Team {i + 1:02d}" for i in range(n)]
+    attack = rng.normal(0.0, cfg.strength_sd, n)
+    defence = rng.normal(0.0, cfg.strength_sd, n)
+    drift = cfg.strength_sd * math.sqrt(1.0 - cfg.persistence**2)
+    first = _rounds(n)
+    schedule = first + [[(b, a) for a, b in pairs] for pairs in first]
+    mu = math.log(cfg.base_goals)
+    matches: list[Match] = []
+    truths: list[np.ndarray] = []
+    markets: list[np.ndarray] = []
+    for season in range(cfg.seasons):
+        opening = cfg.start + dt.timedelta(days=364 * season)
+        for week, pairs in enumerate(schedule):
+            attack = cfg.persistence * attack + rng.normal(0.0, drift, n)
+            defence = cfg.persistence * defence + rng.normal(0.0, drift, n)
+            date = opening + dt.timedelta(days=7 * week)
+            for h, a in pairs:
+                rate_home = math.exp(mu + cfg.home_advantage + attack[h] - defence[a])
+                rate_away = math.exp(mu + attack[a] - defence[h])
+                truth = _outcome_probabilities(rate_home, rate_away)
+                goals_home, goals_away = int(rng.poisson(rate_home)), int(rng.poisson(rate_away))
+                wobble = np.log(truth) + rng.normal(0.0, cfg.market_noise, 3)
+                fair = np.exp(wobble - wobble.max())
+                fair /= fair.sum()
+                quoted = np.maximum(np.round(1.0 / (fair * (1.0 + cfg.margin)), 2), 1.01)
+                odds = Odds(*map(float, quoted), source="simulated", closing=True)
+                matches.append(Match(date, names[h], names[a], goals_home, goals_away, odds, "SIM"))
+                truths.append(truth)
+                markets.append(fair)
+    return SimLeague(
+        matches=matches,
+        truth=np.array(truths),
+        market=np.array(markets),
+        final_attack=dict(zip(names, map(float, attack), strict=True)),
+        final_defence=dict(zip(names, map(float, defence), strict=True)),
+    )
+
+
+def noisy_forecast(truth: np.ndarray, noise: float, rng: np.random.Generator) -> np.ndarray:
+    """The true probabilities with an error of size `noise` in their logs, then normalised."""
+    z = np.log(truth) + rng.normal(0.0, noise, truth.shape)
+    p = np.exp(z - z.max(axis=1, keepdims=True))
+    return p / p.sum(axis=1, keepdims=True)
+
+
+def backtest_of(
+    league: SimLeague, models: dict[str, np.ndarray], margin_method: str = "shin"
+) -> Backtest:
+    """A Backtest that scores forecasts made for every match of a simulated league."""
+    odds = np.array([m.odds.as_tuple() for m in league.matches if m.odds is not None])
+    return Backtest(
+        dates=[m.date for m in league.matches],
+        home=[m.home for m in league.matches],
+        away=[m.away for m in league.matches],
+        outcomes=np.array([m.result for m in league.matches], dtype=int),
+        odds=odds,
+        market={method: remove_margin(odds, method) for method in METHODS},
+        models=models,
+        margin_method=margin_method,
+        history_at_start=0,
+        refits=0,
+        sources=Counter({"simulated": len(league.matches)}),
+    )
+
+
+@dataclass(frozen=True)
+class Scenario:
+    name: str
+    description: str
+    candidate_noise: float  # the forecaster's error, against the market's
+    market_noise: float
+    should_say: str
+
+
+SCENARIOS = (
+    Scenario(
+        "Equal skill",
+        "forecaster and market are equally far from the truth",
+        0.10,
+        0.10,
+        NEITHER,
+    ),
+    Scenario(
+        "Far better than the market",
+        "forecaster knows the truth, the market is well off it",
+        0.0,
+        0.25,
+        BEATS,
+    ),
+    Scenario(
+        "Far worse than the market",
+        "market knows the truth, the forecaster is well off it",
+        0.25,
+        0.0,
+        WORSE,
+    ),
+)
+POWER_MARKET_NOISE = 0.25
+POWER_STEPS = (0.25, 0.20, 0.15, 0.10, 0.05, 0.0)  # the forecaster's error, falling to the truth
+CANDIDATE = "forecaster"
+
+
+@dataclass(frozen=True)
+class ControlResult:
+    scenario: Scenario
+    leagues: int
+    matches: int
+    verdicts: dict[str, Counter]  # metric -> verdict -> leagues
+    mean_roi: float  # over leagues that placed a bet
+    profit_leagues: int  # leagues where the whole interval of the return is above zero
+    betting_leagues: int
+    mean_difference: float  # Brier score of the forecaster minus the market's, over leagues
+
+    def share(self, metric: str, verdict: str) -> float:
+        return self.verdicts[metric][verdict] / self.leagues
+
+
+def run_control(
+    scenario: Scenario,
+    leagues: int = 100,
+    seasons: int = 3,
+    draws: int = 400,
+    seed: int = 0,
+    threshold: float = 0.05,
+    commission: float = 0.02,
+) -> ControlResult:
+    """Score a forecaster against the market in many simulated leagues.
+
+    The margin is taken out in proportion because that is how the simulator puts it on, so the
+    scorer is not also asked to guess how the margin was applied.
+    """
+    verdicts: dict[str, Counter] = {metric: Counter() for metric in HEADLINE}
+    returns: list[float] = []
+    gaps: list[float] = []
+    detected = 0
+    size = 0
+    for i in range(leagues):
+        league = simulate_league(
+            seed * 100_000 + i,
+            SimConfig(seasons=seasons, market_noise=scenario.market_noise),
+        )
+        rng = np.random.default_rng([seed, 7, i])
+        bt = backtest_of(
+            league,
+            {CANDIDATE: noisy_forecast(league.truth, scenario.candidate_noise, rng)},
+            margin_method="proportional",
+        )
+        size = bt.n
+        resampler = WeekResampler(bt.weeks(), draws=draws, seed=seed + i)
+        for metric in HEADLINE:
+            found = compare(bt, CANDIDATE, metric, resampler)
+            verdicts[metric][found.verdict] += 1
+            if metric == "brier":
+                gaps.append(found.difference)
+        result = simulate_pnl(bt, CANDIDATE, threshold, commission, resampler)
+        if result.bets:
+            returns.append(result.roi)
+            detected += result.profit_detected
+    return ControlResult(
+        scenario=scenario,
+        leagues=leagues,
+        matches=size,
+        verdicts=verdicts,
+        mean_roi=float(np.mean(returns)) if returns else float("nan"),
+        profit_leagues=detected,
+        betting_leagues=len(returns),
+        mean_difference=float(np.mean(gaps)),
+    )
+
+
+def run_controls(
+    leagues: int = 100, seasons: int = 3, draws: int = 400, seed: int = 0
+) -> list[ControlResult]:
+    return [run_control(s, leagues, seasons, draws, seed) for s in SCENARIOS]
+
+
+def run_power_curve(
+    leagues: int = 100,
+    seasons: int = 3,
+    draws: int = 400,
+    seed: int = 0,
+    noises: tuple[float, ...] = POWER_STEPS,
+) -> list[ControlResult]:
+    """How often the scorer finds a forecaster that really is better, as the advantage grows.
+
+    The market is wrong by a fixed amount and the forecaster's error falls step by step to zero.
+    The first row has no advantage at all, so its rate of "beats" is the false alarm rate.
+    """
+    steps = [
+        Scenario(
+            f"Forecaster error {noise:.2f}",
+            f"market error {POWER_MARKET_NOISE:.2f}",
+            noise,
+            POWER_MARKET_NOISE,
+            BEATS if noise < POWER_MARKET_NOISE else NEITHER,
+        )
+        for noise in noises
+    ]
+    return [run_control(step, leagues, seasons, draws, seed) for step in steps]
+
+
+@dataclass(frozen=True)
+class Demo:
+    """The whole pipeline on a simulated league, with the answer written down beforehand."""
+
+    name: str
+    folder: str
+    description: str
+    market_noise: float
+    expectation: str
+    expect_beats: bool
+
+    def holds(self, analysis: Analysis) -> bool:
+        return analysis.any_beats() == self.expect_beats
+
+
+@dataclass
+class DemoResult:
+    demo: Demo
+    analysis: Analysis
+    # What each forecaster's Brier score is expected to be above the true probabilities' own,
+    # worked out from the true probabilities. Unlike a score on outcomes it has no luck in it.
+    excess: dict[str, float]
+
+    @property
+    def holds(self) -> bool:
+        return self.demo.holds(self.analysis)
+
+    def known_gap(self, model: str) -> float:
+        """How much closer to the truth than the closing line a model is. Below zero is closer."""
+        return self.excess[model] - self.excess[MARKET]
+
+
+DEMOS = (
+    Demo(
+        "Sharp market",
+        "sharp-market",
+        "The market is almost exactly right, with noise of 0.05",
+        0.05,
+        "no model beats the closing line",
+        False,
+    ),
+    Demo(
+        "Weak market",
+        "weak-market",
+        "The market is often well off, with noise of 0.50",
+        0.50,
+        "at least one model beats the closing line",
+        True,
+    ),
+)
+
+
+def run_demo(
+    demo: Demo, seed: int = 0, draws: int = 1000, seasons: int = 8, warmup: int = 760
+) -> DemoResult:
+    """Walk-forward back test of the real models on one simulated league, then the analysis."""
+    league = simulate_league(seed, SimConfig(seasons=seasons, market_noise=demo.market_noise))
+    bt = walk_forward(league.matches, default_models(), warmup=warmup, margin_method="proportional")
+    truth = league.truth[bt.history_at_start : bt.history_at_start + bt.n]
+    forecasts = {MARKET: bt.market_probs, **bt.models}
+    excess = {
+        name: float(((np.asarray(p) - truth) ** 2).sum(axis=1).mean())
+        for name, p in forecasts.items()
+    }
+    return DemoResult(demo, analyse(bt, draws=draws, seed=seed), excess)

@@ -3,7 +3,15 @@ import pytest
 
 from face_value import scoring
 from face_value.backtest import Backtest
-from face_value.scoring import BEATS, NEITHER, WORSE, WeekResampler, compare, verdict_for
+from face_value.scoring import (
+    BEATS,
+    NEITHER,
+    WORSE,
+    Comparison,
+    WeekResampler,
+    compare,
+    verdict_for,
+)
 from face_value.simulate import SimConfig, backtest_of, noisy_forecast, simulate_league
 
 
@@ -137,3 +145,17 @@ def test_noise_added_to_the_truth_makes_a_forecast_score_worse():
     blurry = scoring.log_loss(noisy_forecast(league.truth, 0.5, rng), y).mean()
     assert sharp < blurry
     assert isinstance(backtest_of(league, {}), Backtest)
+
+
+def test_a_ratio_interval_with_nothing_counted_is_not_a_number():
+    weeks = np.repeat(np.arange(5), 4)
+    low, high = WeekResampler(weeks, draws=50).ratio_interval(np.zeros(20), np.zeros(20))
+    assert low != low and high != high
+
+
+def test_a_comparison_knows_whether_the_model_beat_the_market():
+    def one(verdict):
+        return Comparison("m", "brier", 0.5, 0.6, -0.1, -0.2, -0.05, 0.99, verdict)
+
+    assert one(BEATS).model_beats_market
+    assert not one(NEITHER).model_beats_market and not one(WORSE).model_beats_market

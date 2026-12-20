@@ -60,3 +60,9 @@ def test_a_forecaster_that_always_says_the_same_thing_has_one_value_per_bin_and_
     y = np.random.default_rng(0).choice(3, size=300, p=[0.45, 0.27, 0.28])
     table = reliability("flat", p, y, bins=10)
     assert table.n == 900 and table.error < 0.1
+
+
+def test_bins_with_nothing_in_them_are_left_out_and_the_rest_still_add_up():
+    r = reliability("tiny", np.array([[0.5, 0.3, 0.2]]), np.array([0]), bins=10)
+    assert len(r.bins) == 3 and sum(b.count for b in r.bins) == 3
+    assert r.error == pytest.approx((0.5 + 0.3 + 0.2) / 3)

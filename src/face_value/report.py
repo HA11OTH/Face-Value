@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Sequence
 
 from .analysis import MARKET, Analysis
 from .calibration import Reliability, wilson
+from .clv import MIN_MOVE, MIN_VALUE, Clv
 from .data import LoadReport
 from .edges import bet_rows
 from .scoring import BEATS, HEADLINE, METRICS, NEITHER, WORSE
@@ -53,8 +55,16 @@ def _sources(load: LoadReport | None, a: Analysis) -> list[str]:
     return lines
 
 
-def _data_section(a: Analysis, load: LoadReport | None, margin: str) -> str:
+def _data_section(
+    a: Analysis,
+    load: LoadReport | None,
+    margin: str,
+    fingerprint: str | None = None,
+    plan: dict | None = None,
+    match_rows: bool = True,
+) -> str:
     bt = a.bt
+    many = len(bt.runs) > 1
     lines = ["## Data", ""]
     if load is not None:
         lines += [
@@ -64,15 +74,93 @@ def _data_section(a: Analysis, load: LoadReport | None, margin: str) -> str:
         if load.skipped:
             why = "; ".join(f"{n:,} {reason}" for reason, n in load.skipped.most_common())
             lines.append(f"- Rows left out: {why}")
+    warm = (
+        "each league after its own warm up of earlier matches, in the table below"
+        if many
+        else f"after a warm up of {bt.history_at_start:,} earlier matches"
+    )
     lines += [
         f"- Scored: {bt.n:,} matches from {bt.dates[0].isoformat()} to {bt.dates[-1].isoformat()}, "
-        f"each forecast by models that had seen only earlier matches, after a warm up of "
-        f"{bt.history_at_start:,} earlier matches",
-        f"- Models refitted {bt.refits:,} times, each on matches from strictly before the window",
+        f"each forecast by models that had seen only earlier matches, {warm}",
+        f"- Models refitted {bt.refits:,} times, each on matches from strictly before the window"
+        + (", every league on its own matches only" if many else ""),
         f"- Margin removed from the closing price by the {margin} method "
         "(the other two are shown below)",
         *_sources(load, a),
     ]
+    if bt.has_early:
+        have = int(bt.early_rows().sum())
+        lines.append(
+            f"- Earlier price of the same bookmaker, for closing line value: {have:,} of "
+            f"{bt.n:,} scored matches"
+        )
+    if load is not None:
+        low, high = bt.window
+        start = f"from {low.isoformat()}" if low else "from the first match with enough history"
+        stop = f"to {high.isoformat()}" if high else "to the last priced match"
+        lines.append(f"- Scoring window: {start} {stop}")
+        audit = bt.audit()
+        if audit.recorded and audit.passed:
+            lines.append(
+                f"- Leak audit: passed. The newest match any model had seen was at least "
+                f"{audit.min_gap_days} day(s) before the match it forecast, for all "
+                f"{audit.forecasts:,} forecasts"
+            )
+        elif audit.recorded:
+            lines.append(
+                f"- Leak audit: FAILED. {audit.violations:,} of {audit.forecasts:,} forecasts "
+                "were made by a model that had seen the match or a later one"
+            )
+        if fingerprint:
+            lines.append(
+                f"- Input fingerprint: {fingerprint} (run.json lists each file's name and hash)"
+            )
+        if plan:
+            where = (
+                f", last changed in commit {plan['commit']}"
+                if plan.get("commit")
+                else ", not committed, so no commit is recorded"
+            )
+            lines.append(
+                f"- Analysis plan: {plan['path']}, sha256 {plan['sha256'][:16]}{where}. "
+                "The settings of this run are the plan's"
+            )
+        if not match_rows:
+            lines.append(
+                "- Match rows: none are in this report or its pictures, only totals, so that no "
+                "source data is republished"
+            )
+    if load is not None and many:
+        rows = [
+            [
+                r.league or "(none)",
+                f"{r.matches:,}",
+                f"{r.in_window:,}",
+                f"{r.scored:,}",
+                f"{r.unpriced:,}",
+                r.first.isoformat() if r.first else "n/a",
+                r.last.isoformat() if r.last else "n/a",
+            ]
+            for r in bt.runs
+        ]
+        lines += [
+            "",
+            table(
+                [
+                    "league",
+                    "matches loaded",
+                    "in the window",
+                    "scored",
+                    "no usable price",
+                    "first scored",
+                    "last scored",
+                ],
+                rows,
+            ),
+        ]
+        silent = [r.league or "(none)" for r in bt.runs if not r.scored]
+        if silent:
+            lines += ["", f"Nothing was scored in {', '.join(silent)}."]
     return "\n".join(lines)
 
 
@@ -138,6 +226,67 @@ def _against_section(a: Analysis) -> str:
             ),
         ]
     )
+
+
+def _breakdown_section(a: Analysis) -> str:
+    out: list[str] = []
+    for title, noun, groups, labels in (
+        ("By season", "season", a.by_season, a.bt.season_labels()),
+        ("By league", "league", a.by_league, a.bt.league_labels()),
+    ):
+        if not groups:
+            continue
+        counts = Counter(labels)
+        rows = []
+        for group, comparisons in groups.items():
+            for model in a.models:
+                brier = next(c for c in comparisons if c.model == model and c.metric == "brier")
+                loss = next(c for c in comparisons if c.model == model and c.metric == "log loss")
+                rows.append(
+                    [
+                        group or "(none)",
+                        f"{counts[group]:,}",
+                        model,
+                        signed(brier.difference),
+                        span(brier.low, brier.high),
+                        signed(loss.difference),
+                        span(loss.low, loss.high),
+                    ]
+                )
+        tally = []
+        for model in a.models:
+            better, total = a.groups_where_better(model, groups)
+            tally.append(
+                f"- {model}: below the closing line on both scores in {better} of {total} {noun}s"
+            )
+        out += [
+            f"## {title}",
+            "",
+            f"The same comparison as above, made inside each {noun}: model score minus the "
+            "closing line's, so below zero means the model did better. One "
+            f"{noun} is a small sample and its interval is wide, so the signs across the "
+            f"{noun}s say more than any single row. The list under the table counts the "
+            f"{noun}s in which each model's average was below the closing line's on both "
+            "scores. That counts signs and is not a test.",
+            "",
+            table(
+                [
+                    noun,
+                    "matches",
+                    "model",
+                    "Brier",
+                    "95% interval",
+                    "log loss",
+                    "95% interval",
+                ],
+                rows,
+                left=(0, 2),
+            ),
+            "",
+            *tally,
+            "",
+        ]
+    return "\n".join(out).rstrip()
 
 
 def _margin_section(a: Analysis) -> str:
@@ -266,6 +415,156 @@ def _profit_section(a: Analysis) -> str:
     )
 
 
+def points(x: float, places: int = 2) -> str:
+    """A change in probability, as percentage points. A change too small to show has no sign."""
+    if x != x:
+        return "n/a"
+    shown = f"{100.0 * x:+.{places}f}"
+    return f"{0:.{places}f}" if float(shown) == 0.0 else shown
+
+
+def share(x: float) -> str:
+    """A return per unit staked as a signed percentage. One too small to show has no sign."""
+    if x != x:
+        return "n/a"
+    shown = f"{100.0 * x:+.1f}"
+    return "0.0%" if float(shown) == 0.0 else f"{shown}%"
+
+
+def _clv_interval(low: float, high: float, shown) -> str:
+    return "n/a" if low != low else f"{shown(low)} to {shown(high)}"
+
+
+def _clv_section(a: Analysis) -> str:
+    first = next(iter(a.clv.values()))[a.bt.margin_method]
+    have, total = first.matches, first.scored
+    move_rows, worth_rows = [], []
+    for model in a.models:
+        r: Clv = a.headline_clv(model)
+        move_rows.append(
+            [
+                model,
+                f"{r.bets:,}",
+                " / ".join(f"{n:,}" for n in r.by_side),
+                points(r.movement),
+                points(r.movement_baseline),
+                points(r.movement_excess),
+                _clv_interval(r.movement_low, r.movement_high, points),
+                r.verdict,
+            ]
+        )
+        worth_rows.append(
+            [
+                model,
+                share(r.value),
+                share(r.value_baseline),
+                share(r.value_excess),
+                _clv_interval(r.value_low, r.value_high, share),
+                r.value_verdict,
+            ]
+        )
+    other = []
+    for model in a.models:
+        for method, r in a.clv[model].items():
+            other.append(
+                [
+                    model,
+                    method,
+                    points(r.movement_excess),
+                    _clv_interval(r.movement_low, r.movement_high, points),
+                    share(r.value_excess),
+                    _clv_interval(r.value_low, r.value_high, share),
+                ]
+            )
+    return "\n".join(
+        [
+            "## Closing line value",
+            "",
+            "Profit over a few thousand bets is mostly luck, because it depends on who won. This "
+            "section asks something that does not: did the market come round to the model's bets "
+            "before the close? Each bet is chosen from the earlier price by the rule used above "
+            f"(the largest edge in the match, if above {percent(a.threshold, 0)}), and is then "
+            "judged against the closing price whatever the result was. The earlier price is the "
+            "same bookmaker's price from the files' earlier columns, taken some time before the "
+            "closing price; the files do not say exactly when. "
+            f"It is present for {have:,} of the {total:,} scored matches, and only those are used "
+            "here.",
+            "",
+            "A model that learns only from past results cannot see the odds, so how far it "
+            "disagrees with the earlier price is not tied to the news that arrives before the "
+            "close. If the market moves toward its bets by more than it moves toward other sides "
+            "that started at similar probabilities, the model knew something the earlier price "
+            "did not.",
+            "",
+            "### Did the market move toward the bets?",
+            "",
+            "Movement is the rise in the fair probability of the backed side from the earlier "
+            f"price to the close, in percentage points, with the margin taken out of both prices "
+            f"by the {a.bt.margin_method} method. Sides are home, draw and away.",
+            "",
+            table(
+                [
+                    "model",
+                    "bets",
+                    "sides",
+                    "moved",
+                    "similar sides",
+                    "difference",
+                    "95% interval",
+                    "verdict",
+                ],
+                move_rows,
+                left=[0, 2, 7],
+            ),
+            "",
+            "### What the bets were worth at the earlier price",
+            "",
+            "Worth is the return per unit staked at the earlier odds, after "
+            f"{percent(a.commission, 0)} commission on winnings, if the closing fair probability "
+            "is the true one. It includes the margin in the earlier price, and so does the "
+            "average for similar sides.",
+            "",
+            table(
+                ["model", "worth", "similar sides", "difference", "95% interval", "verdict"],
+                worth_rows,
+                left=[0, 5],
+            ),
+            "",
+            "Similar sides are every side of every match, bet or not, whose earlier probability "
+            "was in the same band of ten points. A price from before the close carries noise "
+            "that the close does not, so how far a side moves depends on where it started, "
+            "whatever any model thinks, and a big disagreement tends to sit at an extreme price. "
+            "A model that mostly backed such sides would collect that drift with no skill, so "
+            "the difference from the average of similar sides is what counts, and the interval "
+            "is for that difference. It comes from resampling whole weeks. A move counts only "
+            f"if the whole interval is beyond {100 * MIN_MOVE:g} percentage points, and a "
+            f"difference in worth only if it is beyond {100 * MIN_VALUE:g}% of the stake, "
+            "because anything smaller is lost in the margin and the commission.",
+            "",
+            "This is a diagnostic and not a result. The earlier price is a quote in a file, not "
+            "a price anyone was sure to get, and the closing price is only an estimate of the "
+            "truth. A model can also move the market toward its bets and still lose money.",
+            "",
+            "<details><summary>Every margin method (exploratory)</summary>",
+            "",
+            table(
+                [
+                    "model",
+                    "margin method",
+                    "moved, difference",
+                    "95% interval",
+                    "worth, difference",
+                    "95% interval",
+                ],
+                other,
+                left=2,
+            ),
+            "",
+            "</details>",
+        ]
+    )
+
+
 def _edges_section(a: Analysis, has_file: bool = True) -> str:
     best = a.best_model()
     rows = sorted(
@@ -339,8 +638,14 @@ def run_report(
     images: dict[str, str] | None = None,
     command: str | None = None,
     edges_file: bool = True,
+    match_rows: bool = True,
+    fingerprint: str | None = None,
+    plan: dict | None = None,
 ) -> str:
-    """The whole report for one analysis, as markdown."""
+    """The whole report for one analysis, as markdown.
+
+    With `match_rows` false the report holds totals only: no date, team or price of any match.
+    """
     images = images or {}
     margin = margin or a.bt.margin_method
     parts = ["# Face-Value: does the model beat the closing line?", ""]
@@ -349,15 +654,22 @@ def run_report(
     parts += [_result_section(a), ""]
     if "skill" in images:
         parts += [f"![Model score minus closing line score]({images['skill']})", ""]
-    parts += [_data_section(a, load, margin), "", _scores_section(a), ""]
-    parts += [_against_section(a), "", _margin_section(a), ""]
+    parts += [_data_section(a, load, margin, fingerprint, plan, match_rows), ""]
+    parts += [_scores_section(a), "", _against_section(a), ""]
+    if a.by_season or a.by_league:
+        parts += [_breakdown_section(a), ""]
+    parts += [_margin_section(a), ""]
     parts += [_calibration_section(a.calibration), ""]
     if "reliability" in images:
         parts += [f"![Reliability]({images['reliability']})", ""]
     parts += [_profit_section(a), ""]
     if "profit" in images:
         parts += [f"![Running profit]({images['profit']})", ""]
-    parts += [_edges_section(a, edges_file), "", LIMITS]
+    if a.clv:
+        parts += [_clv_section(a), ""]
+    if match_rows:
+        parts += [_edges_section(a, edges_file), ""]
+    parts += [LIMITS]
     return "\n".join(parts).rstrip() + "\n"
 
 

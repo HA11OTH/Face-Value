@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from .backtest import Backtest
 from .calibration import Reliability, reliability
+from .clv import Clv, clv_by_margin
 from .edges import COMMISSIONS, THRESHOLDS, PnL, pnl_grid
 from .scoring import (
     BEATS,
@@ -36,6 +37,11 @@ class Analysis:
     commission: float
     draws: int
     seed: int
+    by_season: dict[str, list[Comparison]] = field(default_factory=dict)  # season -> comparisons
+    by_league: dict[str, list[Comparison]] = field(default_factory=dict)  # league -> comparisons
+    # model -> margin method -> closing line value of the bets taken at the earlier price. Empty
+    # when no scored match has an earlier price.
+    clv: dict[str, dict[str, Clv]] = field(default_factory=dict)
 
     @property
     def models(self) -> list[str]:
@@ -50,6 +56,9 @@ class Analysis:
             for p in self.grid[model]
             if p.threshold == self.threshold and p.commission == self.commission
         )
+
+    def headline_clv(self, model: str) -> Clv:
+        return self.clv[model][self.bt.margin_method]
 
     def verdict(self, model: str) -> str:
         """One plain sentence on whether a model beats the closing line."""
@@ -66,6 +75,20 @@ class Analysis:
             f"{model} is mixed against the closing line: Brier score {words[said['brier']]}, "
             f"log loss {words[said['log loss']]}"
         )
+
+    def groups_where_better(
+        self, model: str, groups: dict[str, list[Comparison]]
+    ) -> tuple[int, int]:
+        """In how many groups the model's mean score was below the closing line's on both scores.
+
+        This is about the sign of the difference only. Whether it is more than luck is the
+        interval's business, and a single season has few matches to say so.
+        """
+        better = 0
+        for comparisons in groups.values():
+            gaps = [c.difference for c in comparisons if c.model == model and c.metric in HEADLINE]
+            better += bool(gaps) and all(g < 0.0 for g in gaps)
+        return better, len(groups)
 
     def best_model(self) -> str:
         """The model with the lowest Brier score."""
@@ -89,7 +112,9 @@ def analyse(
     threshold: float = 0.05,
     commission: float = 0.02,
     bins: int = 10,
+    breakdown: bool = False,
 ) -> Analysis:
+    """Everything the report needs. `breakdown` adds the comparison within each group."""
     thresholds = tuple(sorted({*THRESHOLDS, threshold}))
     commissions = tuple(sorted({*COMMISSIONS, commission}))
     resampler = WeekResampler(bt.weeks(), draws=draws, seed=seed)
@@ -109,4 +134,24 @@ def analyse(
         commission=commission,
         draws=draws,
         seed=seed,
+        by_season=_within(bt, bt.season_labels(), draws, seed) if breakdown else {},
+        by_league=_within(bt, bt.league_labels(), draws, seed) if breakdown else {},
+        clv={
+            model: clv_by_margin(bt, model, threshold, commission, resampler) for model in bt.models
+        }
+        if bt.has_early
+        else {},
     )
+
+
+def _within(bt: Backtest, labels: list[str], draws: int, seed: int) -> dict[str, list[Comparison]]:
+    """The comparison to the closing line inside each group. Nothing if there is one group."""
+    groups = sorted(set(labels))
+    if len(groups) < 2:
+        return {}
+    return {
+        group: compare_all(
+            bt.subset(np.array([label == group for label in labels])), draws=draws, seed=seed
+        )
+        for group in groups
+    }

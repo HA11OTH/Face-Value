@@ -1,7 +1,10 @@
 """The README quotes the generated results word for word, and the repository holds no data."""
 
 import ast
+import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 MARKER = "<!-- from docs/results_simulated.md -->"
@@ -81,7 +84,24 @@ def test_the_package_imports_nothing_that_opens_a_connection():
 
 
 def test_no_match_files_are_kept_in_the_repository():
-    assert "data/" in (ROOT / ".gitignore").read_text().splitlines()
+    ignored = (ROOT / ".gitignore").read_text().splitlines()
+    assert "data/" in ignored and "results/" in ignored
     skip = {".venv", "results", "data", ".git", "node_modules"}
     kept = [p for p in ROOT.rglob("*.csv") if not skip & set(p.relative_to(ROOT).parts)]
     assert kept == []
+
+
+def test_git_tracks_no_match_file_and_nothing_from_the_data_or_results_folders():
+    """The working tree check above misses a file that was added with `git add -f`."""
+    try:
+        done = subprocess.run(
+            ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
+        )
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("not a git checkout")
+    tracked = done.stdout.splitlines()
+    assert tracked, "git listed no files"
+    bad = [
+        f for f in tracked if f.lower().endswith(".csv") or f.split("/")[0] in {"data", "results"}
+    ]
+    assert bad == []

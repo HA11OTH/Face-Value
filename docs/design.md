@@ -13,9 +13,17 @@ Two rules are fixed before any run:
 
 ## Data
 
-The loader reads the column layout of the football-data.co.uk match files: date, teams, full time goals and several bookmakers' prices. It takes a closing price from the first of these that a row has: Pinnacle closing (`PSCH`, `PSCD`, `PSCA`), the market average closing (`AvgC...`), Bet365 closing (`B365C...`). Prices from before the close (`PS`, `Avg`, `B365`) are used only with `--include-earlier`, and the report labels them as taken before closing. Rows that cannot be used are counted by reason and printed, so a quiet loss of rows cannot happen.
+The loader reads the column layout of the football-data.co.uk match files: date, teams, full time goals and several bookmakers' prices. The benchmark is one named bookmaker's closing price: Pinnacle (`PSCH`, `PSCD`, `PSCA`) by default, the market average (`AvgC...`) or Bet365 (`B365C...`) if asked, so one run never mixes bookmakers row by row. `--price-source best` takes the first of the three that a row has, and the report then says how many matches came from each. Prices from before the close (`PS`, `Avg`, `B365`) are the benchmark only with `--include-earlier`, and the report labels them as taken before closing. Rows that cannot be used are counted by reason and printed, so a quiet loss of rows cannot happen. A match listed twice, in one file or in two, is counted and a run refuses to go on.
 
 The site these files come from says its data is for private individuals, and not for commercial or data training products, or for collection by bots and scrapers. So the repository has no data and no downloader. The match files are downloaded by hand, in a browser, after reading the site's terms, and `data/` is git-ignored. The scorer is proved on simulated leagues instead.
+
+## Real files
+
+A file named like `E0_1920.csv` (division, then the two years of the season) says which division and season it should hold. Each row also has its own division in the `Div` column, which wins, and `face-value check` refuses a file where the two disagree. It also refuses dates outside the season in the name, a match listed twice, and a file with no usable row.
+
+A season is complete when n teams give n times n minus one matches, with n minus one at home and n minus one away for each team. That needs no table of teams or seasons. A season that fails it is a note, not a problem, because a season can be cut short, as the 2019/20 Ligue 1 season was. A team spelled two ways in one file shows up the same way, which is why the note names both counts.
+
+Each league is walked forward on its own and the leagues are merged by date only to be scored together. The warm up counts earlier matches of the same league. `--score-from` and `--score-to` bound the dates that are scored, and matches before the window still teach the models.
 
 ## Taking the margin out
 
@@ -24,6 +32,8 @@ Quoted odds add up to more than one by the bookmaker's margin. Three ways of rem
 ## No peeking
 
 `walk_forward` rebuilds each model every `--refit-days` days and hands it only matches with a date strictly before the window it will forecast. Every match teaches the models, but only matches with a price and at least `--warmup` earlier matches are scored. Tests check this directly: a model that records the newest match it was shown must never have seen a date at or after the match it forecasts, and rewriting every result after a cut-off date must leave every earlier forecast unchanged.
+
+The run checks it too. Every scored forecast records the date of the newest match its model had seen, and `Backtest.audit` requires each of those dates to be before the match. The report prints the result as the leak audit, and a run that fails it stops and writes nothing. A leak shows up in the run itself and not only in the tests.
 
 ## Models
 
@@ -45,6 +55,24 @@ A model's edge on an outcome is its probability times the closing decimal odds, 
 
 This is generous. The closing price is the best price there is and cannot be taken in size at the close, and the odds used are the bookmaker's quoted ones with the margin in them. Profit here measures whether a model's disagreements carry information. It is not a trading result.
 
+## Closing line value
+
+Profit over a few thousand bets depends on who won, so it is mostly luck. Whether the market later agreed with a bet does not depend on that. When a file has the same bookmaker's price from before the close (`PSH`, `PSD`, `PSA` for Pinnacle), each model's bet is chosen from that earlier price by the rule used for profit, and judged against the close in two ways. Movement is how far the fair probability of the backed side rose between the two prices. Worth is what the bet is worth at the earlier odds, after commission on winnings, if the closing fair probability is the true one. Neither looks at the result.
+
+A model that learns only from past results cannot see the odds, so how far it disagrees with the earlier price is not tied to the news that arrives before the close. Picking its biggest disagreements does not by itself pick bets the market will go on to like, so a positive average is evidence that the model knew something the earlier price did not.
+
+One thing does tilt the average, and it is not skill. A price from before the close carries noise that the close does not, so how far a side moves depends on where its earlier price started, whatever any model thinks, and a big disagreement tends to sit at an extreme price. A model that mostly backed long shots would collect that drift. So every bet is compared with the average over every side of every match whose earlier probability was in the same band of ten points, and the interval, from resampling whole weeks, is for the difference. A test builds a market in which the answer is known and shows both halves: a model that knows the close is found, and models with nothing to say look good on the raw numbers and show nothing after the comparison.
+
+A verdict needs more than an interval that clears zero. With thousands of bets, an interval can sit just clear of zero for a gap that the margin and the commission would swallow. So a move counts only if the whole interval is beyond a tenth of a percentage point, and a difference in worth only if it is beyond half a percent of the stake. Anything between zero and the floor is reported as too small to count. Both floors are in `clv.py` and were set before any real run.
+
+The earlier price is a quote at a time the files do not give, and not a price anyone was sure to get. The closing price is only an estimate of the truth. So this is a diagnostic, shown beside the scores and never in place of them, and the verdict on a model is still read from Brier score and log loss.
+
+## The plan and the record of a run
+
+Settings that can be changed after seeing a result are the usual way a back test fools its author. A plan file (`--plan`) fixes them: the margin method, the price source, the scoring window, the warm up, the refit interval, the model list, the profit cell, the bootstrap and the seed, and the leagues and seasons whose files the run must be given. Any key that is missing, unknown or of the wrong kind is refused by name. A run with a plan takes every setting from the file, refuses a setting typed on the command line, and wants exactly the plan's files. The plan's hash and the commit that last changed it go in the report.
+
+Every run writes `run.json` beside the report: the code version and whether the working tree was clean, the library versions, the settings, the hash of every input file and one fingerprint of them all, what was scored in each league, and the result of the leak audit. It holds no timestamp, no path on this computer and no match data, so the same inputs and settings give the same record. By default the report holds totals only, with no date, team or price of any match, so that publishing a result does not republish the source data. `--match-rows` writes them to a local file when they are wanted.
+
 ## Calibration
 
 Each match gives three forecasts. They are pooled and cut into ten bins of equal size, and each bin's average forecast is set against how often it happened, with a Wilson interval. A model can be well calibrated and still useless, since always forecasting the base rates is calibrated, so this is read beside the scores and never in place of them.
@@ -63,7 +91,8 @@ A model beating a simulated market says nothing about a real one. These checks a
 
 ## Known issues
 
-- The 95% intervals are a little narrow. On equal skill leagues the scorer calls a difference somewhat more often than 5% of the time. The size is in the README and in `scripts/false_alarm.py`, which measures it.
+- The false alarm rate is close to its 5% target, and not proven to equal it. On 1,000 equal skill leagues the scorer called a difference in 5.6% of them, with a 95% range of 4.3% to 7.2%. That is consistent with 5%, and it also leaves room for an excess of up to about two points. An interval that only just clears zero is marginal. `scripts/false_alarm.py` reruns the check.
 - Weeks are resampled as whole units, which handles matches played together. It does not handle dependence between teams across weeks, which the simulated leagues do not have and real ones may.
+- The earlier price used for closing line value is a quote at a time the files do not state. A positive closing line value is a diagnostic and not a result.
 - The closing price is a benchmark and not something that can be traded at. Exchange commission and liquidity differ from the bookmaker odds in the files.
 - Staking is one flat unit. There is no bankroll and no sizing.

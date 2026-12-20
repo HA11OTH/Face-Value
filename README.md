@@ -4,7 +4,7 @@ Does a probability model beat the market's closing price? Face-Value back tests 
 
 Most of the time the honest answer is no. A write-up that reports "no edge after fees" and shows how it knows is worth more than a claimed profit, so the scorer is built to say no clearly, and I checked that it can say yes when yes is true.
 
-**Status.** The scorer is finished and tested on simulated leagues, where the right answer is known. I have not run it on real match files yet. That is one command once the files are downloaded by hand (see [Run it on real match files](#run-it-on-real-match-files)), and the result goes here when I have it.
+**Status.** The scorer is finished and tested on simulated leagues, where the right answer is known. I have not run it on real match files yet. The run is written down before it is made, in [docs/analysis_plan.md](docs/analysis_plan.md): which files, which settings, what I expect, and what would count as a real edge. The files are downloaded by hand (see [Run it on real match files](#run-it-on-real-match-files)), and the result goes here when I have it.
 
 ![Each model's score minus the closing line's, on a simulated league with a weak market](docs/demo/weak-market/skill.png)
 
@@ -12,12 +12,13 @@ Most of the time the honest answer is no. A write-up that reports "no edge after
 
 ## What it does
 
-1. Reads match files with results and closing prices.
+1. Reads match files with results and closing prices, from one bookmaker per run.
 2. Turns the closing price into probabilities by taking the bookmaker's margin out. Three methods are implemented and all three are shown.
-3. Fits three small models with a walk-forward back test, so every forecast uses only earlier matches: a base rate, Elo ratings, and a Poisson attack and defence model.
+3. Fits three small models with a walk-forward back test, so every forecast uses only earlier matches: a base rate, Elo ratings, and a Poisson attack and defence model. Each league is walked on its own. Every forecast records the newest result its model had seen, and the run stops if any of them is not before the match.
 4. Scores the models and the closing line on the same matches with Brier score, log loss and ranked probability score. The gap between them gets a 95% interval from resampling whole weeks.
 5. States in one sentence per model whether it beats the closing line, and how small a gap the sample could have seen.
 6. Flags the edges each model would have taken, simulates the profit after commission, and draws a reliability plot.
+7. When the files also hold the same bookmaker's price from before the close, checks whether the market moved toward each model's bets by the close. That does not depend on who won.
 
 Nothing is staked, no account is opened, and the program makes no network calls.
 
@@ -107,28 +108,45 @@ uv run face-value simulate     # rebuilds docs/, about five minutes, needs no da
 
 ### Run it on real match files
 
-The match files are in the layout used by football-data.co.uk: date, teams, full time goals, and bookmakers' prices. A file needs closing prices, which are `PSCH PSCD PSCA` (Pinnacle), `AvgCH AvgCD AvgCA` (market average) or `B365CH B365CD B365CA` (Bet365), taken in that order of preference. Check a file's header before using it.
+The match files are in the layout used by football-data.co.uk: date, teams, full time goals, and bookmakers' prices. Name each file for its division and season, like `E0_1920.csv` for the 2019/20 Premier League, and put them in `data/raw/`. The name is how the program knows what a file should hold. A file needs closing prices, which are `PSCH PSCD PSCA` (Pinnacle), `AvgCH AvgCD AvgCA` (market average) or `B365CH B365CD B365CA` (Bet365). The benchmark is one of them, Pinnacle unless you say otherwise, and a run never mixes them row by row. The earlier columns of the same bookmaker (`PSH PSD PSA`) are used only for closing line value. Check a file's header before using it. [docs/real_data.md](docs/real_data.md) says which files to download for the first real run.
 
-Download the files by hand, put them in `data/raw/`, and run:
+Look at the files before scoring anything:
+
+```
+uv run face-value check data/raw/*.csv
+```
+
+It scores nothing. For each file it says the division and season from the name, the rows read and kept, the dates, the number of teams, whether the season is complete (twenty teams must give 380 matches), and whether closing and earlier prices are there. It reports a problem, and a run will refuse to go on, if a file's rows are for another division than its name says, if its dates are not in the season its name says, if a match is listed twice, or if no row has a closing price. A season that was cut short is only a note.
+
+Then run:
 
 ```
 uv run face-value run data/raw/*.csv --out results/
 ```
 
-It prints one sentence per model, for example "poisson is worse than the closing line on Brier score and on log loss", then writes `report.md`, three pictures and `edges.csv`, the table of every flagged edge, to `results/`.
+It prints one sentence per model, for example "poisson is worse than the closing line on Brier score and on log loss", then writes `report.md`, three pictures and `run.json` to `results/`. By default the report holds totals only, with no date, team or price of any match, so that publishing it does not republish the source data. `run.json` records what made the run: the code version, the library versions, every setting, the hash of every input file, what was scored, and the result of the leak audit. It holds no match data and no path on this computer.
 
 | option | default | what it does |
 | :--- | :--- | :--- |
 | `--margin` | `shin` | how the margin is taken out: `shin`, `power`, `proportional` |
+| `--price-source` | `pinnacle` | whose closing price is the benchmark: `pinnacle`, `average`, `bet365`, or `best`, which takes the first of the three that a row has and so can mix |
 | `--models` | `base,elo,poisson` | which models to compare |
-| `--warmup` | `760` | earlier matches a match needs behind it to be scored |
+| `--warmup` | `760` | earlier matches of the same league a match needs behind it to be scored |
 | `--refit-days` | `14` | days between model refits |
+| `--score-from`, `--score-to` | none | first and last day to score, both included. Earlier matches still teach the models |
 | `--edge-threshold` | `0.05` | smallest edge to back in the headline profit cell |
 | `--commission` | `0.02` | commission on net winnings in the headline profit cell |
 | `--bootstrap` | `2000` | bootstrap draws for the intervals |
-| `--include-earlier` | off | also accept prices from before the close, labelled as such |
+| `--seed` | `0` | seed for the bootstrap draws |
+| `--include-earlier` | off | also accept prices from before the close as the benchmark, labelled as such |
+| `--match-rows` | off | also write `edges.csv`, every flagged bet with its date, teams and price, and list the largest in the report |
+| `--plan` | none | take every setting from a plan file and refuse any typed here |
 
 Two things are fixed before a run and not after: Brier score and log loss decide the verdict, and the headline profit cell is the 5% threshold with 2% commission. The grid of other thresholds is printed as exploratory.
+
+### The plan for the first real run
+
+A back test is easy to fool yourself with, because every setting can be nudged after seeing a result. So the first real run is written down first. `docs/analysis_plan.toml` fixes every setting, the leagues and the seasons, and [docs/analysis_plan.md](docs/analysis_plan.md) says in words what I expect and what would count as a real edge. `face-value run --plan docs/analysis_plan.toml data/raw/*.csv` takes every setting from the file, refuses a setting typed on the command line, wants exactly the files the plan lists, and puts the plan's hash and the commit that last changed it in the report and in `run.json`. A run with other settings is a different run and is labelled exploratory.
 
 ### About the data
 
@@ -148,6 +166,7 @@ No. A liquid bookmaker's closing price holds a great deal of information, and th
 - The Poisson model treats the two sides' goals as independent and has no low score correction. A team new to the data starts at the average.
 - Resampling whole weeks handles matches played together. It does not handle dependence between teams across weeks.
 - A past season is one sample. Nothing here says what the next one will do.
+- Closing line value compares the closing price with an earlier quote whose time the files do not give. It says that the market moved toward a bet, not how much a trader could have gained.
 - Simulated leagues test the scorer. A model beating a simulated market says nothing about a real one.
 
 ## What I would do differently
@@ -162,7 +181,7 @@ No. A liquid bookmaker's closing price holds a great deal of information, and th
 
 1. **Paper trading.** Poll delayed prices from a licensed exchange, read only, into local storage. Log each flagged edge and its outcome, and place no orders. As of December 2026, Betfair's free delayed key gives prices delayed by 1 to 180 seconds with no traded volume, which is enough to log edges and not enough to judge execution.
 2. **Better models.** Bayesian or state space ratings, a low score and draw correction, ensembles, and in-play probabilities. Each has to beat the plain models in this same back test.
-3. **A better skill measure.** Closing line value, and profit after fees with confidence intervals, alongside the proper scores.
+3. **A better skill measure.** Closing line value is measured from the earlier price in the files. The next step is the same measure against prices logged at known times, which is what paper trading would give.
 4. **Sizing and risk.** Fractional Kelly with drawdown caps, simulated first on recorded data.
 5. **Engineering.** Asynchronous ingestion, replay of recorded price streams, and a latency budget.
 6. **Real money only if the paper results hold up statistically,** with a hard small loss cap and a written record. A clean write-up of no edge is a fine place to stop.
@@ -172,18 +191,22 @@ No. A liquid bookmaker's closing price holds a great deal of information, and th
 ```
 src/face_value/
   data.py         match file loader, closing price choice, counts of rows left out
+  check.py        the check command: what is wrong with downloaded files
+  plan.py         the analysis plan file and the settings of a run
+  provenance.py   run.json: code, libraries, settings and input hashes
   margin.py       proportional, power and Shin margin removal
   models.py       base rate, Elo, Poisson
-  backtest.py     walk-forward back test, where a model never sees its own result
+  backtest.py     walk-forward back test, one league at a time, with a leak audit
   scoring.py      Brier, log loss, ranked probability score, week bootstrap, verdicts
   edges.py        edges and simulated profit after commission
+  clv.py          closing line value from the earlier price
   calibration.py  reliability bins with Wilson intervals
   analysis.py     everything computed from one back test
   plots.py        the pictures
   report.py       the markdown reports
   simulate.py     simulated leagues, controls, power curve, pipeline demos
-  cli.py          face-value run and face-value simulate
+  cli.py          face-value run, check and simulate
 tests/            tests for every module, including no peeking and no network
-docs/             design notes and the simulated results
+docs/             design notes, the analysis plan, a guide to the real files, the simulated results
 scripts/          false_alarm.py, the larger false alarm check
 ```

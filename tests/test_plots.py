@@ -77,3 +77,9 @@ def test_a_reliability_table_for_the_picture_comes_from_the_same_numbers(analysi
     again = reliability("poisson", analysis.bt.models["poisson"], analysis.bt.outcomes)
     held = next(t for t in analysis.calibration if t.name == "poisson")
     assert again == held
+
+
+def test_the_skill_picture_copes_with_a_model_that_has_no_row_for_one_score(tmp_path, analysis):
+    some = [c for c in analysis.comparisons if not (c.model == "elo" and c.metric == "brier")]
+    plots.skill_plot(some, tmp_path / "skill.png", "title")
+    png(tmp_path / "skill.png")

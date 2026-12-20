@@ -1,0 +1,205 @@
+"""The check looks at downloaded files and scores nothing."""
+
+import datetime as dt
+
+import pytest
+from typer.testing import CliRunner
+
+from face_value.check import check_files, render
+from face_value.cli import app
+from face_value.plan import load_plan
+
+from .conftest import season_files, simulate_league, two_division_files
+from .test_plan import GOOD, write
+
+runner = CliRunner()
+
+
+@pytest.fixture
+def files(tmp_path):
+    return two_division_files(tmp_path)
+
+
+def by_name(result):
+    return {f.name: f for f in result.files}
+
+
+def test_a_clean_set_of_files_has_no_problems_and_every_season_is_full(files):
+    result = check_files(files, warmup=90)
+    assert result.ok and result.all_problems == []
+    for f in result.files:
+        assert (f.rows, f.kept, f.priced, f.teams) == (90, 90, 90, 10)
+        assert f.complete and f.closing_columns and not f.earlier_columns
+        assert f.first.year == int(f.season[:4])
+    assert [(r.league, r.matches) for r in result.runs] == [("D1", 360), ("E0", 360)]
+
+
+def test_what_a_run_would_score_is_counted_without_fitting_anything(files):
+    result = check_files(files, warmup=90, score_from=dt.date(2019, 8, 1))
+    for run in result.runs:
+        assert run.scored == run.in_window == 270 and run.unpriced == 0
+        assert run.first >= dt.date(2019, 8, 1)
+
+
+def test_a_missing_match_is_a_note_about_a_season_that_is_not_full_and_not_a_problem(files):
+    target = next(p for p in files if p.name == "E0_2021.csv")
+    lines = target.read_text().splitlines()
+    target.write_text("\n".join(lines[:-1]) + "\n")
+    result = check_files(files, warmup=90)
+    f = by_name(result)["E0_2021.csv"]
+    assert f.kept == 89 and not f.complete and result.ok
+    assert any("not a full season: 89 matches from 10 team names" in n for n in f.notes)
+
+
+def test_a_file_whose_rows_name_another_division_is_a_problem(files):
+    target = next(p for p in files if p.name == "E0_1920.csv")
+    target.write_text(target.read_text().replace("E0,", "D1,"))
+    result = check_files(files, warmup=90)
+    assert not result.ok
+    assert any("name says division E0 but the rows say D1" in p for p in result.all_problems)
+
+
+def test_a_file_named_for_a_season_it_does_not_hold_is_a_problem(tmp_path):
+    league = simulate_league(seed=3)
+    paths = season_files(tmp_path, league)
+    wrong = tmp_path / "E0_2526.csv"
+    wrong.write_text(paths[0].read_text())
+    result = check_files([wrong], warmup=10)
+    assert any("is not season 2025/26" in p for p in result.all_problems)
+
+
+def test_the_same_season_downloaded_twice_is_a_problem_and_names_both_files(files, tmp_path):
+    copy = tmp_path / "E0_1920 (1).csv"
+    copy.write_text(next(p for p in files if p.name == "E0_1920.csv").read_text())
+    result = check_files([*files, copy], warmup=90)
+    assert any("90 match(es) are listed more than once" in p for p in result.problems)
+    assert any("E0_1920 (1).csv" in p for p in result.problems)
+
+
+def test_a_file_with_no_closing_prices_is_history_only_and_a_note_outside_a_plan(tmp_path):
+    league = simulate_league(seed=4)
+    (path,) = season_files(tmp_path, league, columns=())[:1]
+    result = check_files([path], warmup=10)
+    (f,) = result.files
+    assert not f.closing_columns and f.priced == 0
+    assert any("history only" in n for n in f.notes)
+    assert any("no row in these files has a closing price" in p for p in result.problems)
+
+
+def test_a_season_the_plan_scores_that_has_no_prices_is_a_problem(files, tmp_path):
+    plan = load_plan(write(tmp_path, GOOD.replace("2019-08-01", "2018-08-01")))
+    bare = next(p for p in files if p.name == "E0_1920.csv")
+    text = bare.read_text().splitlines()
+    head = ",".join(text[0].split(",")[:7])
+    bare.write_text("\n".join([head, *(",".join(r.split(",")[:7]) for r in text[1:])]) + "\n")
+    result = check_files(files, warmup=90, plan=plan, score_from=plan.settings.score_from)
+    assert any("E0_1920.csv: no closing price columns" in p for p in result.all_problems)
+    loose = check_files(files, warmup=90, score_from=dt.date(2018, 8, 1))
+    assert any("no closing price columns" in n for f in loose.files for n in f.notes)
+    assert loose.ok
+
+
+def test_with_a_plan_extra_files_are_problems_and_the_files_still_to_download_are_listed(
+    files, tmp_path
+):
+    plan = load_plan(write(tmp_path))
+    full = check_files(files, warmup=90, plan=plan)
+    assert full.missing == []
+    extras = ["D1_1819.csv", "D1_2122.csv", "E0_1819.csv", "E0_2122.csv"]
+    for name in extras:
+        assert any(f"{name} is not one of the plan's files" in p for p in full.problems)
+    assert not any(line.startswith("still to download:") for line in render(full, 90))
+
+    (gone,) = [p for p in files if p.name == "E0_2021.csv"]
+    gone.unlink()
+    short = check_files([p for p in files if p.exists()], warmup=90, plan=plan)
+    assert short.missing == ["E0_2021.csv"]
+    assert "still to download: E0_2021.csv" in render(short, 90)
+
+
+def test_the_report_in_plain_text_has_a_row_per_file_and_a_verdict_line(files):
+    lines = render(check_files(files, warmup=90), 90)
+    text = "\n".join(lines)
+    assert lines[0].split()[:3] == ["file", "league", "season"]
+    assert text.count(".csv") >= len(files)
+    assert "No problems found." in text and "What a run would score" in text
+
+
+def test_the_command_exits_with_two_on_a_problem_and_zero_otherwise(files, tmp_path):
+    ok = runner.invoke(app, ["check", *map(str, files), "--warmup", "90"])
+    assert ok.exit_code == 0, ok.output
+    assert "No problems found." in ok.output
+    target = next(p for p in files if p.name == "E0_1920.csv")
+    target.write_text(target.read_text().replace("E0,", "D1,"))
+    bad = runner.invoke(app, ["check", *map(str, files), "--warmup", "90"])
+    assert bad.exit_code == 2 and "PROBLEM" in bad.output
+
+
+def test_the_command_needs_files_or_a_plan_and_with_a_plan_alone_lists_every_file(tmp_path):
+    nothing = runner.invoke(app, ["check"])
+    assert nothing.exit_code == 2 and "give the match files" in nothing.output
+    plan = write(tmp_path)
+    listed = runner.invoke(app, ["check", "--plan", str(plan)])
+    assert listed.exit_code == 0, listed.output
+    assert "still to download: D1_1920.csv, D1_2021.csv, E0_1920.csv, E0_2021.csv" in listed.output
+
+
+def test_a_plan_cannot_be_combined_with_a_setting_typed_on_the_command_line(tmp_path):
+    result = runner.invoke(app, ["check", "--plan", str(write(tmp_path)), "--warmup", "10"])
+    assert result.exit_code == 2
+    assert "the plan fixes --warmup" in result.output
+
+
+def blank_prices(path, keep=0):
+    """Blank the closing price on every row after the first `keep` rows."""
+    lines = path.read_text().splitlines()
+    out = [lines[0]]
+    for number, line in enumerate(lines[1:]):
+        fields = line.split(",")
+        out.append(line if number < keep else ",".join([*fields[:7], "", "", ""]))
+    path.write_text("\n".join(out) + "\n")
+
+
+def test_a_season_that_is_scored_but_has_no_price_in_any_row_is_a_problem_only_under_a_plan(
+    files, tmp_path
+):
+    plan = load_plan(write(tmp_path))
+    target = next(p for p in files if p.name == "E0_1920.csv")
+    blank_prices(target)
+    strict = check_files(files, warmup=90, plan=plan, score_from=plan.settings.score_from)
+    assert any(
+        "E0_1920.csv: no row has a usable price in a season that is scored" in p
+        for p in strict.all_problems
+    )
+    loose = check_files(files, warmup=90, score_from=dt.date(2019, 8, 1))
+    assert loose.ok
+    assert any("no row has a usable price" in n for f in loose.files for n in f.notes)
+
+
+def test_a_season_that_is_mostly_unpriced_is_a_note_with_the_counts(files):
+    target = next(p for p in files if p.name == "E0_2021.csv")
+    blank_prices(target, keep=20)
+    result = check_files(files, warmup=90, score_from=dt.date(2019, 8, 1))
+    f = by_name(result)["E0_2021.csv"]
+    assert (f.kept, f.priced) == (90, 20) and result.ok
+    assert "only 20 of 90 matches have a usable price" in f.notes
+    assert "note    E0_2021.csv: only 20 of 90 matches have a usable price" in render(result, 90)
+
+
+def test_rows_that_cannot_be_used_are_counted_by_reason_and_a_file_of_none_is_a_problem(
+    files, tmp_path
+):
+    target = next(p for p in files if p.name == "E0_1920.csv")
+    lines = target.read_text().splitlines()
+    fields = lines[5].split(",")
+    fields[4] = ""
+    lines[5] = ",".join(fields)
+    target.write_text("\n".join(lines) + "\n")
+    result = check_files(files, warmup=90)
+    f = by_name(result)["E0_1920.csv"]
+    assert f.kept == 89 and "rows left out: 1 without a full-time score" in f.notes
+
+    empty = tmp_path / "E0_2223.csv"
+    empty.write_text("Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,PSCH,PSCD,PSCA\n")
+    nothing = check_files([empty], warmup=10)
+    assert not nothing.ok and any("E0_2223.csv: no usable rows" in p for p in nothing.all_problems)

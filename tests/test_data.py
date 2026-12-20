@@ -4,7 +4,17 @@ import datetime as dt
 
 import pytest
 
-from face_value.data import AWAY, DRAW, HOME, Match, load_csv, load_many, parse_csv, parse_date
+from face_value.data import (
+    AWAY,
+    DRAW,
+    HOME,
+    Match,
+    load_csv,
+    load_many,
+    parse_csv,
+    parse_date,
+    parse_file_name,
+)
 
 HEADER = (
     "Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,FTR,PSH,PSD,PSA,PSCH,PSCD,PSCA,"
@@ -27,11 +37,56 @@ def test_a_row_is_read_with_its_teams_score_and_date():
     matches, report = parse_csv(TEXT)
     first = matches[0]
     assert first == Match(
-        dt.date(2023, 8, 12), "Aldermoor", "Brackley Town", 2, 1, first.odds, "E0"
+        dt.date(2023, 8, 12),
+        "Aldermoor",
+        "Brackley Town",
+        2,
+        1,
+        first.odds,
+        "E0",
+        earlier=first.earlier,
     )
     assert first.result == HOME
     assert (matches[1].result, matches[2].result) == (DRAW, AWAY)
     assert report.rows == 7 and report.kept == 5
+
+
+def test_the_earlier_price_is_kept_beside_the_closing_price_of_the_same_bookmaker():
+    matches, report = parse_csv(TEXT)
+    early = matches[0].earlier
+    assert early.as_tuple() == (2.10, 3.40, 3.60)
+    assert early.source == "Pinnacle, taken before closing" and not early.closing
+    assert matches[0].odds.closing
+    assert [m.earlier for m in matches[1:]] == [None, None, None, None]
+    assert report.earlier == 1
+    assert "1 of those also have the same source's earlier price" in report.lines()
+
+
+def test_an_earlier_price_is_never_taken_from_another_bookmaker_or_set_beside_an_earlier_price():
+    # the second row's closing price is the market average, whose own earlier columns are absent,
+    # and Pinnacle's earlier price is on the row, but it is another bookmaker's
+    matches, _ = parse_csv(TEXT, price_source="best")
+    assert matches[1].odds.source == "market average closing" and matches[1].earlier is None
+    assert matches[0].earlier.source == "Pinnacle, taken before closing"
+    # a price that is itself an earlier price has nothing earlier to be compared with
+    matches, _ = parse_csv(TEXT, include_earlier=True)
+    assert not matches[3].odds.closing and matches[3].earlier is None
+
+
+def test_each_bookmakers_own_earlier_columns_pair_with_its_own_closing_columns():
+    text = (
+        "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,AvgH,AvgD,AvgA,AvgCH,AvgCD,AvgCA,B365H,B365D,B365A,"
+        "B365CH,B365CD,B365CA\n"
+        "E0,12/08/23,Aldermoor,Brackley Town,2,1,2.2,3.3,3.5,2.1,3.4,3.7,2.3,3.2,3.4,2.15,3.3,3.6\n"
+    )
+    (average,), _ = parse_csv(text, price_source="average")
+    assert average.odds.as_tuple() == (2.1, 3.4, 3.7)
+    assert average.earlier.as_tuple() == (2.2, 3.3, 3.5)
+    assert average.earlier.source == "market average, taken before closing"
+    (bet365,), _ = parse_csv(text, price_source="bet365")
+    assert bet365.earlier.as_tuple() == (2.3, 3.2, 3.4)
+    (pinnacle,), report = parse_csv(text)
+    assert pinnacle.odds is None and pinnacle.earlier is None and report.earlier == 0
 
 
 def test_the_pinnacle_closing_price_comes_first():
@@ -40,8 +95,8 @@ def test_the_pinnacle_closing_price_comes_first():
     assert first.odds.source == "Pinnacle closing" and first.odds.closing
 
 
-def test_other_closing_prices_are_used_when_pinnacle_is_missing():
-    matches, report = parse_csv(TEXT)
+def test_other_closing_prices_are_used_when_pinnacle_is_missing_and_best_is_asked_for():
+    matches, report = parse_csv(TEXT, price_source="best")
     assert matches[1].odds.source == "market average closing"
     assert matches[1].odds.as_tuple() == (2.60, 3.25, 2.80)
     assert matches[2].odds.source == "Bet365 closing"
@@ -111,3 +166,124 @@ def test_several_files_are_merged_in_date_order(tmp_path):
     matches, report = load_many([later, earlier])
     assert [m.date for m in matches] == [dt.date(2023, 8, 12), dt.date(2023, 8, 26)]
     assert report.files == 2 and report.kept == 2
+
+
+def test_a_date_with_text_where_a_number_should_be_is_unreadable_and_is_not_a_crash():
+    assert parse_date("aa/bb/cc") is None
+    assert parse_date("12/08") is None
+    assert parse_date("31/02/2023") is None
+
+
+def test_a_score_that_is_not_a_number_is_a_skipped_row_and_not_a_crash():
+    text = "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG\nE0,12/08/23,A,B,x,1\nE0,12/08/23,A,C,2,-1\n"
+    matches, report = parse_csv(text)
+    assert matches == [] and report.skipped["without a full-time score"] == 2
+
+
+def test_a_row_without_both_team_names_is_counted_and_left_out():
+    text = "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG\nE0,12/08/23,,B,1,0\nE0,12/08/23,A,,1,0\n"
+    matches, report = parse_csv(text)
+    assert matches == [] and report.skipped["without both team names"] == 2
+    assert "left out: 2 without both team names" in "\n".join(report.lines())
+
+
+def test_one_source_is_used_by_default_and_a_row_without_it_has_no_price():
+    matches, report = parse_csv(TEXT)
+    assert [m.odds.source if m.odds else None for m in matches] == [
+        "Pinnacle closing",
+        None,
+        None,
+        None,
+        None,
+    ]
+    assert report.priced == 1 and report.sources == {"Pinnacle closing": 1}
+
+
+def test_each_named_source_reads_its_own_columns_and_ignores_the_others():
+    average, _ = parse_csv(TEXT, price_source="average")
+    assert [m.odds.as_tuple() if m.odds else None for m in average] == [
+        None,
+        (2.60, 3.25, 2.80),
+        None,
+        None,
+        None,
+    ]
+    bet365, _ = parse_csv(TEXT, price_source="bet365")
+    assert [bool(m.odds) for m in bet365] == [False, False, True, False, False]
+
+
+def test_an_earlier_price_is_taken_only_from_the_source_that_was_asked_for():
+    matches, _ = parse_csv(TEXT, price_source="average", include_earlier=True)
+    assert all(m.odds is None or m.odds.source == "market average closing" for m in matches)
+
+
+def test_an_unknown_price_source_is_refused_by_name():
+    with pytest.raises(ValueError, match="magic"):
+        parse_csv(TEXT, price_source="magic")
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("E0_1920.csv", ("E0", "2019/20")),
+        ("data/raw/SP1_2526.csv", ("SP1", "2025/26")),
+        ("d1_9900.CSV", ("D1", "1999/00")),
+        ("E0_1921.csv", None),
+        ("E0_1920 (1).csv", None),
+        ("sim.csv", None),
+        ("E0.csv", None),
+    ],
+)
+def test_the_division_and_season_come_from_a_name_like_e0_1920(name, expected):
+    assert parse_file_name(name) == expected
+
+
+def test_a_file_name_supplies_the_league_and_season_the_rows_do_not_carry(tmp_path):
+    text = "Date,HomeTeam,AwayTeam,FTHG,FTAG\n12/08/2023,A,B,1,0\n"
+    path = tmp_path / "I1_2324.csv"
+    path.write_text(text)
+    (match,), _ = load_csv(path)
+    assert (match.league, match.season) == ("I1", "2023/24")
+    other = tmp_path / "notes.csv"
+    other.write_text(text)
+    (plain,), _ = load_csv(other)
+    assert (plain.league, plain.season) == ("", "")
+
+
+def test_a_division_written_in_the_rows_wins_over_the_one_in_the_name(tmp_path):
+    path = tmp_path / "E0_2324.csv"
+    path.write_text("Div,Date,HomeTeam,AwayTeam,FTHG,FTAG\nE1,12/08/2023,A,B,1,0\n")
+    (match,), _ = load_csv(path)
+    assert match.league == "E1"
+
+
+def test_the_same_match_in_two_files_is_counted_and_named_not_dropped(tmp_path):
+    text = "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG\nE0,12/08/2023,A,B,1,0\nE0,13/08/2023,B,A,0,0\n"
+    one, two = tmp_path / "E0_2324.csv", tmp_path / "E0_2324 (1).csv"
+    one.write_text(text)
+    two.write_text(text)
+    matches, report = load_many([one, two])
+    assert len(matches) == 4
+    assert report.overlaps == {"E0_2324.csv and E0_2324 (1).csv": 2} and report.duplicated == 2
+    assert any(
+        "duplicated: 2 match(es) in E0_2324.csv and E0_2324 (1).csv" in x for x in report.lines()
+    )
+
+
+def test_a_match_listed_twice_in_one_file_is_counted(tmp_path):
+    path = tmp_path / "E0_2324.csv"
+    path.write_text(
+        "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG\nE0,12/08/2023,A,B,1,0\nE0,12/08/2023,A,B,1,0\n"
+    )
+    _, report = load_many([path])
+    assert report.overlaps == {"E0_2324.csv, listed twice": 1}
+
+
+def test_the_same_teams_in_different_leagues_or_on_different_days_are_not_duplicates(tmp_path):
+    one, two = tmp_path / "E0_2324.csv", tmp_path / "SC0_2324.csv"
+    one.write_text(
+        "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG\nE0,12/08/2023,A,B,1,0\nE0,19/08/2023,A,B,1,0\n"
+    )
+    two.write_text("Div,Date,HomeTeam,AwayTeam,FTHG,FTAG\nSC0,12/08/2023,A,B,1,0\n")
+    _, report = load_many([one, two])
+    assert report.duplicated == 0

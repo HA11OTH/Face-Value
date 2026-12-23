@@ -15,7 +15,7 @@ Most of the time the honest answer is no. A write-up that reports "no edge after
 1. Reads match files with results and closing prices, from one bookmaker per run.
 2. Turns the closing price into probabilities by taking the bookmaker's margin out. Three methods are implemented and all three are shown.
 3. Fits three small models with a walk-forward back test, so every forecast uses only earlier matches: a base rate, Elo ratings, and a Poisson attack and defence model. Each league is walked on its own. Every forecast records the newest result its model had seen, and the run stops if any of them is not before the match.
-4. Scores the models and the closing line on the same matches with Brier score, log loss and ranked probability score. The gap between them gets a 95% interval from resampling whole weeks.
+4. Scores the models and the closing line on the same matches with Brier score, log loss and ranked probability score. The gap between them gets a 95% interval from resampling whole weeks, and a claim of beating the line is checked with a second interval that links matches sharing a team.
 5. States in one sentence per model whether it beats the closing line, and how small a gap the sample could have seen.
 6. Flags the edges each model would have taken, simulates the profit after commission, and draws a reliability plot.
 7. When the files also hold the same bookmaker's price from before the close, checks whether the market moved toward each model's bets by the close. That does not depend on who won.
@@ -232,7 +232,7 @@ No. A liquid bookmaker's closing price holds a great deal of information, and th
 - The profit grid has many cells. Only the cell chosen in advance counts as a result.
 - How the margin is taken out changes the benchmark a little. The three methods are shown.
 - The Poisson model treats the two sides' goals as independent and has no low score correction. A team new to the data starts at the average.
-- Resampling whole weeks handles matches played together. It does not handle dependence between teams across weeks.
+- Resampling whole weeks handles matches played together. It does not handle dependence between teams across weeks. For a claim of beating the line, the team interval is the check on that, and it needs many teams.
 - A past season is one sample. Nothing here says what the next one will do.
 - Closing line value compares the closing price with an earlier quote whose time the files do not give. It says that the market moved toward a bet, not how much a trader could have gained.
 - Simulated leagues test the scorer. A model beating a simulated market says nothing about a real one.
@@ -242,7 +242,7 @@ No. A liquid bookmaker's closing price holds a great deal of information, and th
 - **Work out the known answer before writing the expectation.** My first weak market was off by 0.30 and nothing beat it, because the Poisson model's own error was bigger than the market's. I only saw why by working out the known gap, so I added it to the demos and moved the weak market to 0.50.
 - **Measure error rates on enough samples.** My first false alarm check, 600 leagues, gave about 7% where 5% is the target, and I nearly wrote that the intervals run narrow. A fresh 1,000 leagues gave 5.6%, which fits. The first sample was unlucky, which is the same lesson the scorer is there to teach about football.
 - **Expect surprises in the profit check.** Two forecasters that are equally good, with independent errors, still show a profit when one backs its disagreements with the other. I had expected zero or a loss. The closing price already holds the public information, so independence is the thing to doubt.
-- **Benchmark against an exchange as well.** The price that could be traded at is an exchange's closing price after commission. A bookmaker's closing price is the easier file to get, so it comes first.
+- **Benchmark against an exchange as well.** The price that could be traded at is an exchange's closing price after commission, and the first run is against a bookmaker's. `--price-source exchange` can score against Betfair Exchange's closing price where a file has it, before commission, but it has not been tried on a real file.
 - **Add the low score correction.** Dixon and Coles correct the Poisson model for the way it mishandles low scores and draws. I left it out to keep the model plain.
 
 ## Roadmap

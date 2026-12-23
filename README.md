@@ -34,7 +34,7 @@ The closing line itself scored 0.5757 on Brier score and 0.9690 on log loss, and
 
 *Can the percentages be trusted? A dot on the dashed line means that what was forecast at 30% happened 30% of the time.*
 
-The [full report](docs/real/report.md) and the [run record](docs/real/run.json) are as the run wrote them, with totals only and no match rows. The run was made from commit `c1c079f`, kept in the pull request that added this section. That commit added only a script that reads the site's Excel files, its test with the two libraries the test needs, and notes, so the scoring code and the plan's settings were those already on the main branch.
+The [full report](docs/real/report.md) and the [run record](docs/real/run.json) are as the run wrote them, with totals only and no match rows. The run was made from commit `c1c079f` of the private repository where the work was done, and the commit IDs in the report and the run record come from there. That commit added only a script that reads the site's Excel files, its test with the two libraries the test needs, and notes, so the scoring code and the plan's settings are the ones you see here.
 
 This says that three small models which learn from results alone do not beat the line. It says nothing about a model that knows more than results.
 

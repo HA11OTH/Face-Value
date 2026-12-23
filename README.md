@@ -4,11 +4,39 @@ Does a probability model beat the market's closing price? Face-Value back tests 
 
 Most of the time the honest answer is no. A write-up that reports "no edge after fees" and shows how it knows is worth more than a claimed profit, so the scorer is built to say no clearly, and I checked that it can say yes when yes is true.
 
-**Status.** The scorer is finished and tested on simulated leagues, where the right answer is known. I have not run it on real match files yet. The run is written down before it is made, in [docs/analysis_plan.md](docs/analysis_plan.md): which files, which settings, what I expect, and what would count as a real edge. The files are downloaded by hand (see [Run it on real match files](#run-it-on-real-match-files)), and the result goes here when I have it.
+**Result.** No model beats the closing line, which is the bookmaker's last odds before kick-off. Over 10,707 matches from five European leagues and six seasons, all three models forecast worse than Pinnacle's closing price. That is what I expected, and wrote down before the run in [docs/analysis_plan.md](docs/analysis_plan.md). The figures are in [The first real result](#the-first-real-result).
 
-![Each model's score minus the closing line's, on a simulated league with a weak market](docs/demo/weak-market/skill.png)
+![Each model's score minus the closing line's, on 10,707 real matches](docs/real/skill.png)
 
-*A simulated league with a weak market, so the models win. This is a test of the scorer, not a result about any real market.*
+*The first real run. Each dot is a model's score minus the closing line's on the same matches, so a dot to the right of the dashed line is worse than the market.*
+
+## The first real result
+
+The run was made once, on 23 December 2026, with the settings and criteria of [the plan](docs/analysis_plan.md): England, Germany, Spain, Italy and France, 2019/20 to 2024/25, against Pinnacle's closing price, on results and prices from [football-data.co.uk](https://www.football-data.co.uk/). Three earlier seasons teach the models and are not scored.
+
+No model beats the closing line. All three are worse than it, on Brier score and on log loss. Both scores measure how far forecast probabilities are from what happened, so lower is better. Each figure below is the model's score minus the closing line's, so above zero is worse than the market. The last column is what the plan expected.
+
+| model | Brier score | 95% interval | log loss | 95% interval | expected (Brier) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| base rate | +0.0754 | +0.0704 to +0.0802 | +0.1064 | +0.0992 to +0.1135 | 0.05 to 0.09 |
+| elo | +0.0172 | +0.0146 to +0.0199 | +0.0254 | +0.0215 to +0.0292 | 0.005 to 0.03 |
+| poisson | +0.0148 | +0.0126 to +0.0172 | +0.0219 | +0.0185 to +0.0254 | 0.005 to 0.03 |
+
+The closing line itself scored 0.5757 on Brier score and 0.9690 on log loss, and the closest model, Poisson, 0.5906 and 0.9909. A Brier score gap smaller than about 0.0023 could not be seen in this sample, and the closest model is more than six times that far behind.
+
+- **Seasons and leagues.** No model was below the line in any of the six seasons or any of the five leagues, and every one of those intervals is above zero too.
+- **Profit.** At the cell chosen in advance, which backs an edge above 5% and takes 2% commission, the simulated return per unit staked was -8.9% for base rate, -7.0% for elo and -7.0% for poisson. Each interval is below zero. Nothing was staked.
+- **Closing line value.** The market did not move toward any model's bets. It moved away from them: the backed sides lost about 0.2 percentage points of probability by the close, while similar sides hardly moved. I expected no move toward the bets. I did not expect a move away.
+- **Calibration.** The closing line's calibration error was 0.0038, Poisson's 0.0077, the base rate's 0.0142 and Elo's 0.0213. Elo is overconfident at both ends.
+- **The criteria.** The first of [the plan's five criteria](docs/analysis_plan.md) for a real edge fails for all three models, so the extra runs that the third asks for were not made. The leak audit passed.
+
+![Each forecast against how often it happened, for the closing line and the three models](docs/real/reliability.png)
+
+*Can the percentages be trusted? A dot on the dashed line means that what was forecast at 30% happened 30% of the time.*
+
+The [full report](docs/real/report.md) and the [run record](docs/real/run.json) are as the run wrote them, with totals only and no match rows. The run was made from commit `c1c079f`, kept in the pull request that added this section. That commit added only a script that reads the site's Excel files, its test with the two libraries the test needs, and notes, so the scoring code and the plan's settings were those already on the main branch.
+
+This says that three small models which learn from results alone do not beat the line. It says nothing about a model that knows more than results.
 
 ## What it does
 
@@ -176,7 +204,7 @@ uv run face-value simulate     # rebuilds docs/, about five minutes, needs no da
 
 ### Run it on real match files
 
-The match files are in the layout used by football-data.co.uk: date, teams, full time goals, and bookmakers' prices. Name each file for its division and season, like `E0_1920.csv` for the 2019/20 Premier League, and put them in `data/raw/`. The name is how the program knows what a file should hold. A file needs closing prices, which are `PSCH PSCD PSCA` (Pinnacle), `AvgCH AvgCD AvgCA` (market average), `B365CH B365CD B365CA` (Bet365) or `BFECH BFECD BFECA` (Betfair Exchange, where a file has them). The benchmark is one of them, Pinnacle unless you say otherwise, and a run never mixes them row by row. The earlier columns of the same bookmaker (`PSH PSD PSA`) are used only for closing line value. Check a file's header before using it. [docs/real_data.md](docs/real_data.md) says which files to download for the first real run.
+The match files are in the layout used by football-data.co.uk: date, teams, full time goals, and bookmakers' prices. Name each file for its division and season, like `E0_1920.csv` for the 2019/20 Premier League, and put them in `data/raw/`. The name is how the program knows what a file should hold. The site also has each season as one Excel workbook, and `scripts/workbook_to_csv.py` writes the plan's files from those. A file needs closing prices, which are `PSCH PSCD PSCA` (Pinnacle), `AvgCH AvgCD AvgCA` (market average), `B365CH B365CD B365CA` (Bet365) or `BFECH BFECD BFECA` (Betfair Exchange, where a file has them). The benchmark is one of them, Pinnacle unless you say otherwise, and a run never mixes them row by row. The earlier columns of the same bookmaker (`PSH PSD PSA`) are used only for closing line value. Check a file's header before using it. [docs/real_data.md](docs/real_data.md) says which files to download for the first real run.
 
 Look at the files before scoring anything:
 
@@ -214,15 +242,15 @@ Two things are fixed before a run and not after: Brier score and log loss decide
 
 ### The plan for the first real run
 
-A back test is easy to fool yourself with, because every setting can be nudged after seeing a result. So the first real run is written down first. `docs/analysis_plan.toml` fixes every setting, the leagues and the seasons, and [docs/analysis_plan.md](docs/analysis_plan.md) says in words what I expect and what would count as a real edge. `face-value run --plan docs/analysis_plan.toml data/raw/*.csv` takes every setting from the file, refuses a setting typed on the command line, wants exactly the files the plan lists, and puts the plan's hash and the commit that last changed it in the report and in `run.json`. A run with other settings is a different run and is labelled exploratory.
+A back test is easy to fool yourself with, because every setting can be nudged after seeing a result. So the first real run is written down first. `docs/analysis_plan.toml` fixes every setting, the leagues and the seasons, and [docs/analysis_plan.md](docs/analysis_plan.md) says in words what I expect and what would count as a real edge. `face-value run --plan docs/analysis_plan.toml data/raw/*.csv` takes every setting from the file, refuses a setting typed on the command line, wants exactly the files the plan lists, and puts the plan's hash and the commit that last changed it in the report and in `run.json`. A run with other settings is a different run and is labelled exploratory. That run has been made, and [its result](#the-first-real-result) is above.
 
 ### About the data
 
-The site says its data is for private individuals only, and not for commercial or data training products. So this repository holds no data and no downloader, `data/` is git-ignored, and there is no command that fetches anything. The files are downloaded by hand, in a browser, after reading the site's terms, and stay on the computer they were downloaded to. Everything in this repository that shows numbers comes from simulated leagues.
+The site says its data is for private individuals only, and not for commercial or data training products. So this repository holds no data and no downloader, `data/` is git-ignored, and there is no command that fetches anything. The files are downloaded by hand, in a browser, after reading the site's terms, and are never committed or published. The numbers here come from simulated leagues, apart from the real run in `docs/real` and the section about it, which hold totals only.
 
-## What I expect on real data
+## What I expected, and what came out
 
-No. A liquid bookmaker's closing price holds a great deal of information, and the three models here are small on purpose, so that the result is about the scorer and the benchmark and not about a clever model. I expect each to come out worse than the closing line, and I will publish that if it is what comes out. The reliability plot and the profit table are there to show why.
+I expected no. A liquid bookmaker's closing price holds a great deal of information, and the three models here are small on purpose, so that the result is about the scorer and the benchmark and not about a clever model. I expected each to come out worse than the closing line, and each did. The [running profit](docs/real/profit.png) from the run shows how the simulated bets went over the six seasons.
 
 ## Limits
 
@@ -275,6 +303,10 @@ src/face_value/
   simulate.py     simulated leagues, controls, power curve, pipeline demos, lasting forecast errors
   cli.py          face-value run, check and simulate
 tests/            tests for every module, including no peeking and no network
-docs/             design notes, the analysis plan, a guide to the real files, the simulated results
-scripts/          false_alarm.py, real_size.py and lasting_errors.py, the larger checks of the scorer
+docs/             design notes, the analysis plan, a guide to the real files, simulated and real results
+scripts/          the larger checks of the scorer, and workbook_to_csv.py for the site's season workbooks
 ```
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The match files are not part of this repository, and the licence does not cover them.

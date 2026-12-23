@@ -1,6 +1,8 @@
 """The README quotes the generated results word for word, and the repository holds no data."""
 
 import ast
+import hashlib
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -159,10 +161,89 @@ def test_the_committed_demo_reports_and_pictures_are_there():
     assert (ROOT / "docs" / "power.png").stat().st_size > 0
 
 
-def test_the_readme_says_the_real_data_run_has_not_been_done():
-    text = (ROOT / "README.md").read_text()
-    assert "not run it on real match files" in text
-    assert "uv run face-value run data/raw/*.csv" in text
+REAL = ROOT / "docs" / "real"
+MODELS = ["base rate", "elo", "poisson"]
+
+
+def _real_report() -> str:
+    return (REAL / "report.md").read_text(encoding="utf-8")
+
+
+def _real_record() -> dict:
+    return json.loads((REAL / "run.json").read_text(encoding="utf-8"))
+
+
+def _by_name(heading: str, rows: int) -> dict[str, list[str]]:
+    """The first rows of the table under a heading of the real report, by their first cell."""
+    return {r[0]: r for r in _table_rows(_real_report(), heading)[:rows]}
+
+
+def test_the_real_report_is_the_one_the_run_wrote_from_the_plan_as_it_stands():
+    record = _real_record()
+    plan = (ROOT / "docs" / "analysis_plan.toml").read_text(encoding="utf-8")
+    assert hashlib.sha256(_real_report().encode()).hexdigest() == record["report_sha256"]
+    assert hashlib.sha256(plan.encode()).hexdigest() == record["plan"]["sha256"]
+    assert record["tool"]["dirty"] is False
+    assert record["leak_audit"]["passed"] is True
+    assert record["scored"]["matches"] == 10707
+
+
+def test_the_real_result_folder_holds_totals_only():
+    names = sorted(p.name for p in REAL.iterdir())
+    assert names == ["profit.png", "reliability.png", "report.md", "run.json", "skill.png"]
+    assert all((REAL / name).stat().st_size > 0 for name in names)
+    assert "Match rows: none are in this report or its pictures" in _real_report()
+
+
+def test_the_readme_gives_the_real_result_as_the_report_does():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    section = readme.split("## The first real result")[1].split("\n## ")[0]
+    record = _real_record()
+    assert "No model beats the closing line." in section
+    assert sorted(record["verdicts"].values()) == sorted(
+        f"{model} is worse than the closing line on Brier score and on log loss" for model in MODELS
+    )
+    assert "All three are worse than it, on Brier score and on log loss." in section
+
+    against = {(r[0], r[1]): r for r in _table_rows(_real_report(), "## Against the closing line")}
+    table = _table_rows(readme, "## The first real result")
+    assert [row[0] for row in table] == MODELS
+    for model, brier, brier_range, loss, loss_range, _ in table:
+        assert [brier, brier_range] == against[(model, "Brier score")][2:4]
+        assert [loss, loss_range] == against[(model, "Log loss")][2:4]
+
+    scores = _by_name("## Scores", 4)
+    line, best = scores["closing line"], scores["poisson"]
+    assert f"scored {line[1]} on Brier score and {line[2]} on log loss" in section
+    assert f"Poisson, {best[1]} and {best[2]}." in section
+    assert "smaller than about 0.0023" in _real_report() and "about 0.0023" in section
+    profit = _by_name("## Edges and simulated profit", 3)
+    for model in MODELS:
+        assert f"{profit[model][3]} for {model}" in section
+    calibration = _by_name("## Calibration", 4)
+    for name in ["closing line", *MODELS]:
+        assert calibration[name][1] in section
+    assert f"commit `{record['tool']['commit'][:7]}`" in section
+
+
+def test_what_the_readme_says_about_seasons_leagues_and_the_market_holds_in_the_report():
+    for heading, count in (("## By season", 18), ("## By league", 15)):
+        rows = [r for r in _table_rows(_real_report(), heading) if r[2] in MODELS]
+        assert len(rows) == count
+        for row in rows:
+            assert float(row[4].split(" to ")[0]) > 0 and float(row[6].split(" to ")[0]) > 0
+    moved = _by_name("### Did the market move toward the bets?", 3)
+    assert [moved[m][7] for m in MODELS] == ["moved away from the bets"] * 3
+
+
+def test_the_expected_ranges_beside_the_result_are_the_plans():
+    plan = (ROOT / "docs" / "analysis_plan.md").read_text(encoding="utf-8")
+    assert "0.005 to 0.03 in Brier score, and the base rate by roughly 0.05 to 0.09" in plan
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for row in _table_rows(readme, "## The first real result"):
+        low, high = (float(x) for x in row[5].split(" to "))
+        assert low <= float(row[1]) <= high
+    assert "uv run face-value run data/raw/*.csv" in readme
 
 
 def test_the_package_imports_nothing_that_opens_a_connection():

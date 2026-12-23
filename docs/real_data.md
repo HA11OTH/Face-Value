@@ -1,12 +1,22 @@
 # Running Face-Value on real match files
 
-Face-Value has been proved on simulated leagues and has not been run on real match files yet. This is the order to do it in, and what to expect at each step. The rules for reading the result are in [analysis_plan.md](analysis_plan.md), which is committed before any real result exists.
+The first real run has been made, and its report is in [real/report.md](real/report.md). This is the order it is done in, and what to expect at each step, for anyone who repeats it. The rules for reading the result are in [analysis_plan.md](analysis_plan.md), which was committed before any real result existed.
 
 ## Download by hand
 
 The match files come from football-data.co.uk. Its terms rule out automated downloading, so every file is downloaded by hand, in a browser, after reading the terms. Face-Value has no downloader and will not get one: a test fails if the package imports anything that can open a connection. The files go in `data/raw/`, which git ignores. Do not commit them and do not publish them.
 
 Save each file under the name `DIV_SSYY.csv`: the division, an underscore, then the two years of the season. `E0_1920.csv` is the English Premier League for 2019/20. Keep each file as it was downloaded, because opening and re-saving it in a spreadsheet can change how dates are written.
+
+### If you downloaded the workbooks
+
+The site also offers each season as one Excel workbook with a sheet for every division, named like `all-euro-data-2019-2020.xlsx`, or `.xls` for the older seasons. Keep the names the site gave them and run:
+
+```
+uv run scripts/workbook_to_csv.py path/to/all-euro-data-*.xls* --out data/raw
+```
+
+It writes the plan's leagues and seasons as `DIV_SSYY.csv`, with the values as the workbook stores them, and leaves alone any file that is already there. Do not open and re-save a workbook first.
 
 ## What the plan needs
 

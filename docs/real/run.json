@@ -1,0 +1,613 @@
+{
+  "inputs": {
+    "files": [
+      {
+        "bytes": 79078,
+        "division": "D1",
+        "earlier_price": 306,
+        "kept": 306,
+        "name": "D1_1617.csv",
+        "priced": 306,
+        "rows": 306,
+        "season": "2016/17",
+        "sha256": "31b9945e1fa96362615f89f4968f86b06126e754aac363df3657ec53204bb0bb"
+      },
+      {
+        "bytes": 79253,
+        "division": "D1",
+        "earlier_price": 306,
+        "kept": 306,
+        "name": "D1_1718.csv",
+        "priced": 306,
+        "rows": 306,
+        "season": "2017/18",
+        "sha256": "b8d74699f7731717f28c1fae32d653a6a2e79c0bd392ddb7d980e7162e2fc213"
+      },
+      {
+        "bytes": 75587,
+        "division": "D1",
+        "earlier_price": 305,
+        "kept": 306,
+        "name": "D1_1819.csv",
+        "priced": 305,
+        "rows": 306,
+        "season": "2018/19",
+        "sha256": "f03ee41b741aca9c43cbafb800bbc6f01ca9d7ed19c1a9dd4c309389280cfe11"
+      },
+      {
+        "bytes": 138965,
+        "division": "D1",
+        "earlier_price": 306,
+        "kept": 306,
+        "name": "D1_1920.csv",
+        "priced": 306,
+        "rows": 306,
+        "season": "2019/20",
+        "sha256": "0a032b1adc75f7fa018dcfeff7fcdcc0a89014e3fe69f44534f538b6f931aef5"
+      },
+      {
+        "bytes": 139075,
+        "division": "D1",
+        "earlier_price": 306,
+        "kept": 306,
+        "name": "D1_2021.csv",
+        "priced": 306,
+        "rows": 306,
+        "season": "2020/21",
+        "sha256": "48ec5d53d2452b6ebdbc07bd78a836d6a4686f99fc020439ee3292e685315e61"
+      },
+      {
+        "bytes": 139177,
+        "division": "D1",
+        "earlier_price": 306,
+        "kept": 306,
+        "name": "D1_2122.csv",
+        "priced": 306,
+        "rows": 306,
+        "season": "2021/22",
+        "sha256": "034d0e1296e944dddf25e3c91b85ef5bd1ad25661b89d73878f5c73bfea4b9fc"
+      },
+      {
+        "bytes": 139302,
+        "division": "D1",
+        "earlier_price": 306,
+        "kept": 306,
+        "name": "D1_2223.csv",
+        "priced": 306,
+        "rows": 306,
+        "season": "2022/23",
+        "sha256": "b716517b25033ce8e0243e967aa961876425a4c41e97c8aa8fa59f2aca061341"
+      },
+      {
+        "bytes": 135825,
+        "division": "D1",
+        "earlier_price": 306,
+        "kept": 306,
+        "name": "D1_2324.csv",
+        "priced": 306,
+        "rows": 306,
+        "season": "2023/24",
+        "sha256": "1de8bc12a133dbbf71bc6ffda62082642f087f61b1b7c15ae9f2d320876fb07e"
+      },
+      {
+        "bytes": 156411,
+        "division": "D1",
+        "earlier_price": 306,
+        "kept": 306,
+        "name": "D1_2425.csv",
+        "priced": 306,
+        "rows": 306,
+        "season": "2024/25",
+        "sha256": "daf239ba83b6fba815a3bd5879e7111f3723e6bb1e64fa484399a20b32c4cb2e"
+      },
+      {
+        "bytes": 99990,
+        "division": "E0",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "E0_1617.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2016/17",
+        "sha256": "9625a7652b5f98fbd3e2e4d378c851fc246693f3343e34a72428d5b6e864d3e0"
+      },
+      {
+        "bytes": 100734,
+        "division": "E0",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "E0_1718.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2017/18",
+        "sha256": "4f3389365ef3f7ac966764ed8ba67cf3b79f5aebed18dd224099c4b2c98bc67b"
+      },
+      {
+        "bytes": 96144,
+        "division": "E0",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "E0_1819.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2018/19",
+        "sha256": "7c096b3c2ecd54c6993d22eeea73450c2bde11e3457238b226b8f43c62dfc35e"
+      },
+      {
+        "bytes": 175475,
+        "division": "E0",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "E0_1920.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2019/20",
+        "sha256": "100037618b94f94057400bb02bf6bac4ef74ddaa58cde4b38370839c39caee61"
+      },
+      {
+        "bytes": 175815,
+        "division": "E0",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "E0_2021.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2020/21",
+        "sha256": "5afe63f69401457b8354eaacee24f9a3e520b3c3af6329564a9783e20d789c62"
+      },
+      {
+        "bytes": 175363,
+        "division": "E0",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "E0_2122.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2021/22",
+        "sha256": "335afcbabeb2939fa10ab39ba3e8215072d0b577cb8d0705c1e44c56e934e703"
+      },
+      {
+        "bytes": 176180,
+        "division": "E0",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "E0_2223.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2022/23",
+        "sha256": "8442792d3b614c94ea3cf381bd2736805889cc1713169035368fff19c3d02380"
+      },
+      {
+        "bytes": 172196,
+        "division": "E0",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "E0_2324.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2023/24",
+        "sha256": "b2e057b0ed959f198b0f63d2391c01239f3608e6de5db68edab3f88e04d07ff3"
+      },
+      {
+        "bytes": 197110,
+        "division": "E0",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "E0_2425.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2024/25",
+        "sha256": "d0c8ce4a96d886cf60cf101f570f4a3893844226f91c7bd769eb568c49edbfa4"
+      },
+      {
+        "bytes": 95688,
+        "division": "F1",
+        "earlier_price": 378,
+        "kept": 380,
+        "name": "F1_1617.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2016/17",
+        "sha256": "15af2e839725e97fdbcb8b51c61732e619d2439040eaba9a5843e6ad65d04a10"
+      },
+      {
+        "bytes": 96113,
+        "division": "F1",
+        "earlier_price": 377,
+        "kept": 380,
+        "name": "F1_1718.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2017/18",
+        "sha256": "3da6fea1adbcaf10ecb64b2526d8cebeac84f817d7def15ea89a561b8bdbcadc"
+      },
+      {
+        "bytes": 91888,
+        "division": "F1",
+        "earlier_price": 379,
+        "kept": 380,
+        "name": "F1_1819.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2018/19",
+        "sha256": "31559a4d8b52eff6f78e13a9b33d7b844e4f41d823dd1cf5c1aaa61c51eaaf9c"
+      },
+      {
+        "bytes": 125011,
+        "division": "F1",
+        "earlier_price": 279,
+        "kept": 279,
+        "name": "F1_1920.csv",
+        "priced": 279,
+        "rows": 279,
+        "season": "2019/20",
+        "sha256": "bda566f6aea24bc2f08cceac8f7d6c81d7f9c64cfda9fdae7eb9be2b84dddd2a"
+      },
+      {
+        "bytes": 170539,
+        "division": "F1",
+        "earlier_price": 378,
+        "kept": 380,
+        "name": "F1_2021.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2020/21",
+        "sha256": "124560ab39a1c256eb6ee5ad2dd1eed250c9780d0cbb34525d9abee41fbf7f70"
+      },
+      {
+        "bytes": 171274,
+        "division": "F1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "F1_2122.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2021/22",
+        "sha256": "9e9eaefb8704264f8d55a718a119d940de4af7d7b4217ac4097b957406e16213"
+      },
+      {
+        "bytes": 171165,
+        "division": "F1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "F1_2223.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2022/23",
+        "sha256": "18ea07d922e8b6360b81189637efd5aaf44779765db856bff208d5b1acf69b2f"
+      },
+      {
+        "bytes": 135000,
+        "division": "F1",
+        "earlier_price": 306,
+        "kept": 306,
+        "name": "F1_2324.csv",
+        "priced": 306,
+        "rows": 306,
+        "season": "2023/24",
+        "sha256": "ca0a4bf51d5b1ccfd0e1558ea41de6bb829df6c96c759888a87248d296d5adb7"
+      },
+      {
+        "bytes": 154700,
+        "division": "F1",
+        "earlier_price": 306,
+        "kept": 306,
+        "name": "F1_2425.csv",
+        "priced": 306,
+        "rows": 306,
+        "season": "2024/25",
+        "sha256": "f1cf48edf42cc28b9675f1aa801f60a74214d672892fc2ee3adc5ea5a5b374fa"
+      },
+      {
+        "bytes": 95808,
+        "division": "I1",
+        "earlier_price": 377,
+        "kept": 380,
+        "name": "I1_1617.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2016/17",
+        "sha256": "99a11d1043e290336f5d3109e6c76388f8405e55243f7bb153917c0dc255c16e"
+      },
+      {
+        "bytes": 95897,
+        "division": "I1",
+        "earlier_price": 379,
+        "kept": 380,
+        "name": "I1_1718.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2017/18",
+        "sha256": "a65542e2e748ac77462fd03e2bca888fd5cce37f5a8ff5f27de10eec6b3e77de"
+      },
+      {
+        "bytes": 91392,
+        "division": "I1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "I1_1819.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2018/19",
+        "sha256": "2baea8a1fb31096960b5f5797d31dbb6b454eb41b00845e6b0b79feb82a0e3d0"
+      },
+      {
+        "bytes": 170130,
+        "division": "I1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "I1_1920.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2019/20",
+        "sha256": "f33233e0c428ebe4f7cb854c4a504e0b59c4e009ee8b679269486e26afdc575b"
+      },
+      {
+        "bytes": 170667,
+        "division": "I1",
+        "earlier_price": 378,
+        "kept": 380,
+        "name": "I1_2021.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2020/21",
+        "sha256": "c09196fa18877547442807d375317299947abdd6d51a5e0df044cc6026e13f36"
+      },
+      {
+        "bytes": 171204,
+        "division": "I1",
+        "earlier_price": 379,
+        "kept": 380,
+        "name": "I1_2122.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2021/22",
+        "sha256": "6a9555d5a90e652a883fd2862a52545c06e264016cd770347c067a6d7c993170"
+      },
+      {
+        "bytes": 171573,
+        "division": "I1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "I1_2223.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2022/23",
+        "sha256": "9960837f37a97ae700f876c87b85a8b7a2f5a5d05a53077830c21b9db8880c45"
+      },
+      {
+        "bytes": 167015,
+        "division": "I1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "I1_2324.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2023/24",
+        "sha256": "343a89db026fe4204ebeabd663cdfee8d02a45457828fc1cb63fa630ca170723"
+      },
+      {
+        "bytes": 191719,
+        "division": "I1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "I1_2425.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2024/25",
+        "sha256": "0973077b99e9f7cba60fa80b8c2ed0c1326fd4950a6243b3fa213f6b51c0c205"
+      },
+      {
+        "bytes": 96986,
+        "division": "SP1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "SP1_1617.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2016/17",
+        "sha256": "9c5e4083d63feb2b60f0f4f083c2508f9320f9eabd52821b75c4ef7146eac81b"
+      },
+      {
+        "bytes": 97561,
+        "division": "SP1",
+        "earlier_price": 379,
+        "kept": 380,
+        "name": "SP1_1718.csv",
+        "priced": 379,
+        "rows": 380,
+        "season": "2017/18",
+        "sha256": "d68dd26b017c1260757a95ed2c05eac8b619c9624e94cb0e6147407955769677"
+      },
+      {
+        "bytes": 92914,
+        "division": "SP1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "SP1_1819.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2018/19",
+        "sha256": "9b8cece2c85e90e382b30dc4fc5046534f12c6d2b0efa74cd7d1d52e90a0c201"
+      },
+      {
+        "bytes": 171484,
+        "division": "SP1",
+        "earlier_price": 378,
+        "kept": 380,
+        "name": "SP1_1920.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2019/20",
+        "sha256": "a05d5d60eee0b1414c56d6d6817f860cdc620e206234069a1886c98a8cb318da"
+      },
+      {
+        "bytes": 171721,
+        "division": "SP1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "SP1_2021.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2020/21",
+        "sha256": "b4137db923101f464e8403c4973acbfaf7d71724ce93b4336fad580e894d9591"
+      },
+      {
+        "bytes": 172174,
+        "division": "SP1",
+        "earlier_price": 379,
+        "kept": 380,
+        "name": "SP1_2122.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2021/22",
+        "sha256": "2d9e619700712823d15716c07715133f8c3b1a09046930dcfc785a38633dee2e"
+      },
+      {
+        "bytes": 172199,
+        "division": "SP1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "SP1_2223.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2022/23",
+        "sha256": "53348112526b5165539df240be350083989bb258f30c0ff7cacbc0165ca7e4b3"
+      },
+      {
+        "bytes": 168164,
+        "division": "SP1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "SP1_2324.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2023/24",
+        "sha256": "5323f596c7ed318e4bce95557a369d809d98501fa499ea5f41350cd45cf3c7d9"
+      },
+      {
+        "bytes": 192860,
+        "division": "SP1",
+        "earlier_price": 380,
+        "kept": 380,
+        "name": "SP1_2425.csv",
+        "priced": 380,
+        "rows": 380,
+        "season": "2024/25",
+        "sha256": "caf6feffad03388a5d681c3210130b15f329b5e23195298428d0d0568e922364"
+      }
+    ],
+    "fingerprint": "075aff95486ffc48"
+  },
+  "leak_audit": {
+    "forecasts": 10707,
+    "min_gap_days": 1,
+    "passed": true,
+    "violations": 0
+  },
+  "libraries": {
+    "matplotlib": "3.11.2",
+    "numpy": "2.4.6",
+    "python": "3.11.15",
+    "scipy": "1.17.1",
+    "typer": "0.29.3"
+  },
+  "load": {
+    "earlier_price": 16165,
+    "files": 45,
+    "kept": 16185,
+    "price_columns_used": {
+      "Pinnacle closing": 16183
+    },
+    "priced": 16183,
+    "rows": 16185,
+    "skipped": {}
+  },
+  "plan": {
+    "commit": "ceefdcd0ed0786d6dfd7d8cc8d58f5fd17ca6201",
+    "path": "docs/analysis_plan.toml",
+    "sha256": "8984021eb8d381179dfe8db6aeb95a50af5363815736f035ffdfca9b54eb32da"
+  },
+  "report_sha256": "cae2ed9ad0821789e1239b20b5c5369a6c31e5f31625026c24775fbb7a87ea54",
+  "scored": {
+    "earlier_price": 10699,
+    "first": "2019-08-09",
+    "last": "2025-05-25",
+    "leagues": [
+      {
+        "history": 918,
+        "in_window": 1836,
+        "league": "D1",
+        "loaded": 2754,
+        "refits": 105,
+        "scored": 1836
+      },
+      {
+        "history": 1140,
+        "in_window": 2280,
+        "league": "E0",
+        "loaded": 3420,
+        "refits": 107,
+        "scored": 2280
+      },
+      {
+        "history": 1140,
+        "in_window": 2031,
+        "league": "F1",
+        "loaded": 3171,
+        "refits": 105,
+        "scored": 2031
+      },
+      {
+        "history": 1140,
+        "in_window": 2280,
+        "league": "I1",
+        "loaded": 3420,
+        "refits": 110,
+        "scored": 2280
+      },
+      {
+        "history": 1140,
+        "in_window": 2280,
+        "league": "SP1",
+        "loaded": 3420,
+        "refits": 109,
+        "scored": 2280
+      }
+    ],
+    "matches": 10707,
+    "price_columns_used": {
+      "Pinnacle closing": 10707
+    }
+  },
+  "settings": {
+    "bootstrap": 10000,
+    "commission": 0.02,
+    "edge_threshold": 0.05,
+    "include_earlier": false,
+    "margin": "shin",
+    "models": "base,elo,poisson",
+    "price_source": "pinnacle",
+    "refit_days": 14,
+    "score_from": "2019-08-01",
+    "score_to": "2025-06-30",
+    "seed": 0,
+    "warmup": 760
+  },
+  "team_checks": {
+    "base rate": "",
+    "elo": "",
+    "poisson": ""
+  },
+  "tool": {
+    "commit": "c1c079f4a999706882b340cd1342d5cb60661cd8",
+    "dirty": false,
+    "name": "face-value",
+    "version": "0.1.0"
+  },
+  "verdicts": {
+    "base rate": "base rate is worse than the closing line on Brier score and on log loss",
+    "elo": "elo is worse than the closing line on Brier score and on log loss",
+    "poisson": "poisson is worse than the closing line on Brier score and on log loss"
+  }
+}

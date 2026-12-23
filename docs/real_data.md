@@ -63,7 +63,7 @@ uv run face-value run --plan docs/analysis_plan.toml data/raw/*.csv --out result
 
 It writes five files into `results/real`, which git ignores: `report.md`, `skill.png`, `reliability.png`, `profit.png` and `run.json`. A rehearsal on made up files of about the same size took about ten seconds. The report holds totals only, with no date, team or price of any match, so it can be published without republishing the source data. `run.json` lists each input file's name and hash, the settings and the code version, so the run can be repeated and checked.
 
-Read the report in the order the plan gives. Do not change a setting after seeing it. A changed setting is a different run, and it has to be called an exploratory one. The README gets the real result in a change of its own, after the report has been read.
+Read the report in the order the plan gives. Where a model beats the closing line, the sentence after the verdict says whether the team check agrees, and the plan needs both. Do not change a setting after seeing it. A changed setting is a different run, and it has to be called an exploratory one. The README gets the real result in a change of its own, after the report has been read.
 
 ## Later: the replication
 

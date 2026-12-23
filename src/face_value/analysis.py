@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -76,6 +77,35 @@ class Analysis:
             f"{model} is mixed against the closing line: Brier score {words[said['brier']]}, "
             f"log loss {words[said['log loss']]}"
         )
+
+    def team_note(self, model: str) -> str:
+        """What the interval that links a team's matches says about a claim of beating the line.
+
+        It is a second look at a verdict of beats, so for any other verdict there is nothing to
+        say. A claim is confirmed only where this interval is below zero on both scores too.
+        """
+        found = [self.comparison(model, metric) for metric in HEADLINE]
+        if overall(c.verdict for c in found) != BEATS:
+            return ""
+        if any(math.isnan(c.team_low) for c in found):
+            return (
+                "The interval that links a team's matches could not be made for this sample, "
+                "because its variance estimate was not above zero, so this is not a confirmed "
+                "result."
+            )
+        if all(c.team_verdict == BEATS for c in found):
+            return (
+                "The interval that links a team's matches agrees: it is below zero on both "
+                "scores too."
+            )
+        return (
+            "The interval that links a team's matches does not agree: it is not below zero on "
+            "both scores, so this is not a confirmed result."
+        )
+
+    def headline(self, model: str) -> str:
+        """The verdict as a sentence, with what the team interval says if it beats the line."""
+        return " ".join(part for part in (f"{self.verdict(model)}.", self.team_note(model)) if part)
 
     def groups_where_better(
         self, model: str, groups: dict[str, list[Comparison]]

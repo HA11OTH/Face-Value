@@ -58,9 +58,9 @@ The league has 3,040 matches. The first 760 are the warm up and the other 2,280 
 
 The market is almost exactly right, with noise of 0.05. Expected: no model beats the closing line. It came out as expected.
 
-- base rate is worse than the closing line on Brier score and on log loss
-- elo is worse than the closing line on Brier score and on log loss
-- poisson is worse than the closing line on Brier score and on log loss
+- base rate is worse than the closing line on Brier score and on log loss.
+- elo is worse than the closing line on Brier score and on log loss.
+- poisson is worse than the closing line on Brier score and on log loss.
 
 | model | known gap (Brier) | measured gap | 95% interval | verdict |
 | :--- | ---: | ---: | ---: | :--- |
@@ -74,9 +74,9 @@ Full report: [demo/sharp-market/report.md](demo/sharp-market/report.md)
 
 The market is often well off, with noise of 0.50. Expected: at least one model beats the closing line. It came out as expected.
 
-- base rate cannot be told apart from the closing line on Brier score or log loss
-- elo beats the closing line on Brier score and on log loss
-- poisson beats the closing line on Brier score and on log loss
+- base rate cannot be told apart from the closing line on Brier score or log loss.
+- elo beats the closing line on Brier score and on log loss. The interval that links a team's matches could not be made for this sample, because its variance estimate was not above zero, so this is not a confirmed result.
+- poisson beats the closing line on Brier score and on log loss. The interval that links a team's matches could not be made for this sample, because its variance estimate was not above zero, so this is not a confirmed result.
 
 | model | known gap (Brier) | measured gap | 95% interval | verdict |
 | :--- | ---: | ---: | ---: | :--- |

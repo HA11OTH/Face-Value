@@ -38,6 +38,6 @@ In the last row the forecaster is off by 0.000, which is a Brier lead of +11.8 t
 
 ## What this says about the real run
 
-These leagues are made up, and they are kinder than real ones in one way that matters. The forecaster's error and the market's are fresh for every match. A real model that rates a team wrongly keeps rating it wrongly for weeks, so its score differences are linked from one week to the next, and an interval that resamples single weeks does not allow for that. The false alarm rates here are what the scorer does when that link is absent, and the real run could do worse. Nothing here says what any real model or market would show.
+These leagues are made up, and they are kinder than real ones in one way that matters. The forecaster's error and the market's are fresh for every match. A real model that rates a team wrongly keeps rating it wrongly for weeks, so its score differences are linked from one week to the next, and an interval that resamples single weeks does not allow for that. The false alarm rates here are what the scorer does when that link is absent. The same check with errors that last is in docs/results_lasting_errors.md, and it shows how much worse the real run could do. Nothing here says what any real model or market would show.
 
 It does fix how to read the real result. A gap smaller than the interval's half width could not be seen, so no difference means that and not that there is none. Needing both scores to agree keeps the false alarm rate down and costs some power, which is the mixed column.

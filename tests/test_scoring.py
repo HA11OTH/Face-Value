@@ -12,6 +12,7 @@ from face_value.scoring import (
     WeekResampler,
     compare,
     overall,
+    team_interval,
     verdict_for,
 )
 from face_value.simulate import SimConfig, backtest_of, noisy_forecast, simulate_league
@@ -168,3 +169,143 @@ def test_a_comparison_knows_whether_the_model_beat_the_market():
 
     assert one(BEATS).model_beats_market
     assert not one(NEITHER).model_beats_market and not one(WORSE).model_beats_market
+
+
+def season_of_games(teams, rounds):
+    """Home and away team numbers for a double round robin played `rounds` times."""
+    home, away = [], []
+    for _ in range(rounds):
+        for a in range(teams):
+            for b in range(teams):
+                if a != b:
+                    home.append(a)
+                    away.append(b)
+    return np.array(home), np.array(away)
+
+
+def standard_error(low, high, level=0.95):
+    from scipy.stats import norm
+
+    return (high - low) / 2.0 / norm.ppf(0.5 + level / 2.0)
+
+
+def test_the_team_variance_is_the_sum_over_every_pair_of_matches_that_share_a_team():
+    home, away = season_of_games(6, 2)
+    rng = np.random.default_rng(3)
+    values = rng.normal(0.0, 1.0, len(home))
+    low, high = team_interval(values, home, away)
+    n, e = len(values), values - values.mean()
+    linked = (
+        (home[:, None] == home[None, :])
+        | (home[:, None] == away[None, :])
+        | (away[:, None] == home[None, :])
+        | (away[:, None] == away[None, :])
+    )
+    brute = float(e @ linked.astype(float) @ e)
+    assert brute > 0
+    assert standard_error(low, high) * n == pytest.approx(brute**0.5)
+    assert (low + high) / 2.0 == pytest.approx(values.mean())
+
+
+def test_when_no_two_matches_are_linked_it_is_the_plain_standard_error_on_average():
+    teams = 40
+    pairs = [(a, b) for a in range(teams) for b in range(a + 1, teams)]
+    home, away = (np.array(side) for side in zip(*pairs, strict=True))
+    rng = np.random.default_rng(1)
+    ratios = []
+    for _ in range(200):
+        values = rng.normal(0.0, 1.0, len(home))
+        low, high = team_interval(values, home, away)
+        plain = values.std(ddof=0) / len(values) ** 0.5
+        if low == low:  # a draw with no interval is rare, and left out
+            ratios.append((standard_error(low, high) / plain) ** 2)
+    assert len(ratios) > 190
+    assert 0.8 < np.mean(ratios) < 1.1  # a little under one, because the mean is taken out
+
+
+def test_a_gap_that_stays_with_a_team_makes_the_interval_wider_than_the_plain_one():
+    home, away = season_of_games(20, 3)
+    rng = np.random.default_rng(2)
+    team_effect = rng.normal(0.0, 1.0, 20)
+    values = team_effect[home] + team_effect[away] + rng.normal(0.0, 1.0, len(home))
+    low, high = team_interval(values, home, away)
+    plain = values.std(ddof=0) / len(values) ** 0.5
+    assert standard_error(low, high) > 2.0 * plain
+
+
+def test_the_team_interval_covers_the_true_mean_about_as_often_as_it_says_when_gaps_are_linked():
+    # about as many teams as the planned run has, which is what the interval needs: with a dozen
+    # it comes out too narrow
+    home, away = season_of_games(60, 1)
+    rng = np.random.default_rng(4)
+    covered = 0
+    sets = 200
+    for _ in range(sets):
+        effect = rng.normal(0.0, 1.0, 60)
+        values = effect[home] + effect[away] + rng.normal(0.0, 1.0, len(home))
+        low, high = team_interval(values, home, away)
+        covered += low < 0.0 < high
+    assert 0.90 < covered / sets < 0.99
+
+
+def test_the_team_interval_has_nothing_to_say_about_one_match_or_two_teams_alone():
+    one = team_interval(np.array([0.3]), np.array([0]), np.array([1]))
+    assert one[0] != one[0] and one[1] != one[1]
+    # every match involves both teams, so their totals are zero once the mean is taken out
+    values = np.array([0.1, 0.4, -0.2, 0.3])
+    alone = team_interval(values, np.array([0, 1, 0, 1]), np.array([1, 0, 1, 0]))
+    assert alone[0] != alone[0] and alone[1] != alone[1]
+    # a gap that never varies has no spread to estimate, which is not an interval of zero width
+    steady = team_interval(
+        np.full(6, 0.3), np.array([0, 1, 2, 0, 1, 2]), np.array([1, 2, 0, 2, 0, 1])
+    )
+    assert steady[0] != steady[0] and steady[1] != steady[1]
+
+
+def test_a_comparison_reads_its_team_interval_the_same_way_it_reads_the_week_interval():
+    def one(low, high):
+        return Comparison("m", "brier", 0.5, 0.6, -0.1, -0.2, -0.05, 0.99, BEATS, low, high)
+
+    assert one(-0.3, -0.01).team_verdict == BEATS
+    assert one(0.01, 0.3).team_verdict == WORSE
+    assert one(-0.1, 0.1).team_verdict == NEITHER
+    assert one(float("nan"), float("nan")).team_verdict == NEITHER
+    assert one(float("nan"), -0.1).team_verdict == NEITHER
+    assert one(-0.1, float("nan")).team_verdict == NEITHER
+    assert (
+        Comparison("m", "brier", 0.5, 0.6, -0.1, -0.2, -0.05, 0.99, BEATS).team_verdict == NEITHER
+    )
+
+
+def test_compare_gives_the_team_interval_beside_the_week_interval():
+    league = simulate_league(5, SimConfig(teams=10, seasons=3, market_noise=0.1))
+    rng = np.random.default_rng(0)
+    bt = backtest_of(league, {"f": noisy_forecast(league.truth, 0.1, rng)}, "proportional")
+    found = compare(bt, "f", "brier", WeekResampler(bt.weeks(), draws=300))
+    assert found.team_low < found.difference < found.team_high
+    home, away = bt.team_ids
+    gap = scoring.brier(bt.models["f"], bt.outcomes) - scoring.brier(bt.market_probs, bt.outcomes)
+    assert (found.team_low, found.team_high) == team_interval(gap, home, away)
+
+
+def test_teams_are_numbered_by_name_within_their_league_from_zero():
+    league = simulate_league(2, SimConfig(teams=4, seasons=1))
+    bt = backtest_of(league, {}, "proportional")
+    home, away = bt.team_ids
+    assert sorted(set(home) | set(away)) == [0, 1, 2, 3]
+    names = {}
+    for i, (h, a) in enumerate(zip(home, away, strict=True)):
+        assert names.setdefault(bt.home[i], h) == h and names.setdefault(bt.away[i], a) == a
+    two_leagues = Backtest(
+        dates=bt.dates[:2],
+        home=["Team 01", "Team 01"],
+        away=["Team 02", "Team 02"],
+        outcomes=bt.outcomes[:2],
+        odds=bt.odds[:2],
+        market={"proportional": bt.market_probs[:2]},
+        models={},
+        margin_method="proportional",
+        leagues=["E0", "D1"],
+    )
+    first, second = two_leagues.team_ids
+    assert len({*first, *second}) == 4 and first[0] != first[1] and second[0] != second[1]

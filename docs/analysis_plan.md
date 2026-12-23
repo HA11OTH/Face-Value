@@ -33,7 +33,7 @@ An interval that includes zero is reported as no detectable difference. That say
 
 A model has a real edge only if all five of these hold.
 
-1. Pooled over the five leagues and six seasons, the whole 95% interval of the model's score minus the closing line's score is below zero on both Brier score and log loss. This is the report's own verdict of beating the line.
+1. Pooled over the five leagues and six seasons, the whole 95% interval of the model's score minus the closing line's score is below zero on both Brier score and log loss. This is the report's own verdict of beating the line. The report's team check must agree with it: a second interval, which lets any two matches that share a team be linked whenever they were played, must be below zero on both scores too. The report says whether it is, in the sentence after the verdict.
 2. The model is below the line on both scores in at least five of the six seasons, from the by season table in the report.
 3. The result stays when the benchmark changes. Criterion 1 holds again, with every setting as in the plan apart from the one named, against the market average closing price, against Bet365's closing price, and with the margin removed by the proportional method and by the power method. These four runs use typed settings, which a plan run does not allow, so they are made only if criteria 1 and 2 hold:
 
@@ -57,7 +57,7 @@ Beating Pinnacle's closing line with a model that has never seen a price would b
 - Closing line value. It is a diagnostic shown beside the scores, and a move that is too small to count under the floors in `clv.py` is not a move.
 - Anything found by looking at the result and then changing a setting.
 
-The by league, by season, calibration, margin method, profit grid and closing line value parts of the report are read for context. Only the by season table is used by a criterion above.
+The by league, by season, calibration, margin method, profit grid and closing line value parts of the report are read for context. Only the by season table and the team check are used by a criterion above.
 
 ## How the run is made
 
@@ -88,3 +88,9 @@ Three things follow from that and nothing else changed:
 The expectation in this plan, the models, the margin method, the warm up, the profit rule and the intervals are as they were.
 
 **2026-12-22, before any real file had been downloaded and before any real result existed.** The second plan file that criterion 5 refers to is now written: `docs/analysis_plan_replication.toml`. The entry above said that it would be committed before the 2025/26 and 2026/27 files are downloaded. Writing it now, and not after the first result, means that its choices are made without sight of any result. Those choices are the benchmark, the window, the list of seasons and every other setting, which is the same as this plan's. Nothing in this plan changed, and a test fails if the two files differ in anything but the benchmark and the scoring window.
+
+**2026-12-22, before any real file had been downloaded and before any real result existed. The team check.** Criterion 1 now asks for a second check, which the report calls the team check. For every comparison the report gives a second interval, which lets any two matches that share a team be linked, whenever they were played. Criterion 1 needs it to be below zero on both scores too, as well as the interval of whole weeks, which is as it was. Criteria 3 and 5 say that criterion 1 holds again, so they need it as well.
+
+The reason is a simulation of forecast errors that last from week to week, in `docs/results_lasting_errors.md`. A real model that rates a team wrongly keeps doing so, which links its score differences from week to week, and the interval of whole weeks does not allow for that. In 600 simulated sets of five leagues over six seasons, with a forecaster as good as the market, the interval was close where errors were new every week or lasted about ten weeks. Where large errors never faded it was about a third too narrow, and the rule said the forecaster beats the closing line in 10.8% of sets, against the 2.5% it is built for. The team interval was about 7% too narrow there, and where both intervals had to agree the share was 4.0%. The price is power: a lead of 3.3 thousandths of Brier score that the interval of whole weeks found in 53% of sets was found in 32%. The share is still above 2.5% in that case, and the simulation has one kind of error, so a verdict of beats stays a finding to be checked against the other criteria.
+
+The team interval needs many teams, and the planned run has about a hundred. Where it cannot be made for a sample, the report says so and the claim is not confirmed. Nothing else in this plan changed: the verdict of the interval of whole weeks, the models, the settings and the expectation are as they were.

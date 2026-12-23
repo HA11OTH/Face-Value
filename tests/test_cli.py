@@ -6,6 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from face_value import __version__
+from face_value.analysis import Analysis
 from face_value.backtest import LeakError
 from face_value.cli import app
 
@@ -35,6 +36,22 @@ def test_running_on_a_file_writes_the_report_and_says_plainly_what_it_found(tmp_
     report = (out / "report.md").read_text()
     assert "## Result" in report and "## Limits" in report and "![" in report
     assert (out / "skill.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_a_claim_of_beating_the_line_is_printed_and_recorded_with_what_the_team_check_said(
+    tmp_path, csv_path, monkeypatch
+):
+    monkeypatch.setattr(Analysis, "team_note", lambda self, model: f"Team note for {model}.")
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["run", str(csv_path), "--out", str(out), *FAST])
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    for model in ("base rate", "elo", "poisson"):
+        (line,) = [line for line in lines if line.startswith(model) and "closing line" in line]
+        assert line.endswith(f" Team note for {model}.")
+    record = json.loads((out / "run.json").read_text())
+    assert record["team_checks"] == {m: f"Team note for {m}." for m in record["verdicts"]}
+    assert "Team note for elo." in (out / "report.md").read_text()
 
 
 def test_the_run_is_repeatable(tmp_path, csv_path):
@@ -213,6 +230,11 @@ def test_the_run_writes_down_what_made_it_and_nothing_from_the_files(tmp_path, c
         "Pinnacle closing": record["scored"]["matches"]
     }
     assert record["report_sha256"] == hashlib.sha256((out / "report.md").read_bytes()).hexdigest()
+    assert set(record["team_checks"]) == set(record["verdicts"]) == {"base rate", "elo", "poisson"}
+    assert all(
+        note.startswith("The interval that links") or not note
+        for note in record["team_checks"].values()
+    )
     text = (out / "run.json").read_text()
     assert str(tmp_path) not in text and "Team" not in text
     report = (out / "report.md").read_text()

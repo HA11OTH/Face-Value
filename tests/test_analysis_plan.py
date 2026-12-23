@@ -254,3 +254,41 @@ def test_the_replication_commands_in_the_guide_are_commands_the_program_takes(
         assert values["files"] == [a_file]
         if words[3] == "run":
             assert values["out"] == Path("results/replication")
+
+
+def test_criterion_one_asks_for_the_team_check_that_the_report_makes():
+    criterion = TEXT.split("\n1. Pooled over")[1].split("\n2. ")[0]
+    assert "The report's team check must agree with it" in criterion
+    assert "any two matches that share a team be linked whenever they were played" in criterion
+    assert "below zero on both scores too" in criterion
+    assert "in the sentence after the verdict" in criterion
+    assert "Only the by season table and the team check are used by a criterion above." in TEXT
+    assert "the sentence after the verdict says whether the team check agrees" in GUIDE
+
+
+def test_the_plan_records_the_team_check_with_the_figures_the_simulation_gave():
+    changes = TEXT.split("## Changes to this plan")[1]
+    heading = (
+        "**2026-12-22, before any real file had been downloaded and before any real result "
+        "existed. The team check.**"
+    )
+    assert changes.count(heading) == 1
+    entry = changes.split(heading)[1]
+    assert "`docs/results_lasting_errors.md`" in entry
+    assert "Criteria 3 and 5 say that criterion 1 holds again, so they need it as well." in entry
+    results = (DOCS / "results_lasting_errors.md").read_text(encoding="utf-8")
+    worst = re.search(
+        r"\| 0\.12 \| the whole run \| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \| ([\d.]+)% \([^)]*\) \| ([\d.]+)% ",
+        results,
+    )
+    assert worst
+    real, week, team, beats, both = worst.groups()
+    assert f"the rule said the forecaster beats the closing line in {beats}% of sets" in entry
+    assert f"where both intervals had to agree the share was {both}%" in entry
+    assert round(1 - float(week) / float(real), 2) == 0.35 and "about a third too narrow" in entry
+    assert round(1 - float(team) / float(real), 2) == 0.07 and "about 7% too narrow" in entry
+    row = re.search(r"\| 0\.10 \| \+([\d.]+) \| \d+% \| \d+% \| (\d+)% \| (\d+)% \|", results)
+    assert row
+    lead, week_power, both_power = row.groups()
+    assert f"a lead of {float(lead):.1f} thousandths of Brier score" in entry
+    assert f"found in {week_power}% of sets was found in {both_power}%" in entry

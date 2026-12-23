@@ -35,17 +35,19 @@ Mean score per match. Lower is better.
 
 Model score minus the closing line's score on the same matches, so below zero means the model did better. The interval comes from resampling whole weeks (2,000 draws), and draws better is the share of those draws in which the model scored better. The verdict is read from the Brier score and log loss; the ranked probability score is shown for information.
 
-| model | score | difference | 95% interval | draws better | verdict |
-| :--- | :--- | ---: | ---: | ---: | :--- |
-| base rate | Brier score | +0.0401 | +0.0312 to +0.0495 | 0% | worse than the closing line |
-| base rate | Log loss | +0.0567 | +0.0440 to +0.0700 | 0% | worse than the closing line |
-| base rate | Ranked probability score | +0.0191 | +0.0149 to +0.0236 | 0% | worse than the closing line |
-| elo | Brier score | +0.0191 | +0.0128 to +0.0251 | 0% | worse than the closing line |
-| elo | Log loss | +0.0290 | +0.0197 to +0.0380 | 0% | worse than the closing line |
-| elo | Ranked probability score | +0.0084 | +0.0055 to +0.0111 | 0% | worse than the closing line |
-| poisson | Brier score | +0.0126 | +0.0080 to +0.0170 | 0% | worse than the closing line |
-| poisson | Log loss | +0.0182 | +0.0116 to +0.0244 | 0% | worse than the closing line |
-| poisson | Ranked probability score | +0.0058 | +0.0036 to +0.0079 | 0% | worse than the closing line |
+The team interval is for the same difference. It lets any two matches that share a team be linked, whenever they were played, which resampling whole weeks does not allow for, and it needs many teams to be right. A verdict of beats is confirmed only where this interval is below zero on both scores too, and the result above says whether it is.
+
+| model | score | difference | 95% interval | team interval | draws better | verdict |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- |
+| base rate | Brier score | +0.0401 | +0.0312 to +0.0495 | +0.0173 to +0.0630 | 0% | worse than the closing line |
+| base rate | Log loss | +0.0567 | +0.0440 to +0.0700 | +0.0245 to +0.0889 | 0% | worse than the closing line |
+| base rate | Ranked probability score | +0.0191 | +0.0149 to +0.0236 | +0.0082 to +0.0301 | 0% | worse than the closing line |
+| elo | Brier score | +0.0191 | +0.0128 to +0.0251 | +0.0161 to +0.0220 | 0% | worse than the closing line |
+| elo | Log loss | +0.0290 | +0.0197 to +0.0380 | +0.0248 to +0.0332 | 0% | worse than the closing line |
+| elo | Ranked probability score | +0.0084 | +0.0055 to +0.0111 | +0.0065 to +0.0103 | 0% | worse than the closing line |
+| poisson | Brier score | +0.0126 | +0.0080 to +0.0170 | n/a | 0% | worse than the closing line |
+| poisson | Log loss | +0.0182 | +0.0116 to +0.0244 | n/a | 0% | worse than the closing line |
+| poisson | Ranked probability score | +0.0058 | +0.0036 to +0.0079 | n/a | 0% | worse than the closing line |
 
 ## How much the margin method matters
 

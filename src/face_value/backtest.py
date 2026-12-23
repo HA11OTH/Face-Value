@@ -27,6 +27,7 @@ from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from itertools import pairwise
 
 import numpy as np
@@ -125,6 +126,22 @@ class Backtest:
     def weeks(self) -> np.ndarray:
         """A calendar week number for each match, used to resample matches in whole weeks."""
         return np.array([(d.toordinal() - 1) // 7 for d in self.dates])
+
+    @cached_property
+    def team_ids(self) -> tuple[np.ndarray, np.ndarray]:
+        """A number for the home team and for the away team of each match.
+
+        A team is its name within its league, so two leagues that use one name keep two teams.
+        """
+        league = self.league_labels()
+        seen: dict[tuple[str, str], int] = {}
+
+        def number(i: int, name: str) -> int:
+            return seen.setdefault((league[i], name), len(seen))
+
+        home = [number(i, name) for i, name in enumerate(self.home)]
+        away = [number(i, name) for i, name in enumerate(self.away)]
+        return np.array(home, dtype=int), np.array(away, dtype=int)
 
     def league_labels(self) -> list[str]:
         return list(self.leagues) if len(self.leagues) == self.n else [""] * self.n

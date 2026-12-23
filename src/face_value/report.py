@@ -168,7 +168,7 @@ def _data_section(
 
 def _result_section(a: Analysis) -> str:
     lines = ["## Result", ""]
-    lines += [f"- {a.verdict(m)}." for m in a.models]
+    lines += [f"- {a.headline(m)}" for m in a.models]
     gap = a.smallest_visible_gap()
     lines += [
         "",
@@ -207,6 +207,7 @@ def _against_section(a: Analysis) -> str:
                     METRIC_TITLES[metric],
                     signed(c.difference),
                     span(c.low, c.high),
+                    "n/a" if c.team_low != c.team_low else span(c.team_low, c.team_high),
                     percent(c.p_better, 0),
                     c.verdict,
                 ]
@@ -221,10 +222,24 @@ def _against_section(a: Analysis) -> str:
             "model scored better. The verdict is read from the Brier score and log loss; the "
             "ranked probability score is shown for information.",
             "",
+            "The team interval is for the same difference. It lets any two matches that share a "
+            "team be linked, whenever they were played, which resampling whole weeks does not "
+            "allow for, and it needs many teams to be right. A verdict of beats is confirmed "
+            "only where this interval is below zero on both scores too, and the result above "
+            "says whether it is.",
+            "",
             table(
-                ["model", "score", "difference", "95% interval", "draws better", "verdict"],
+                [
+                    "model",
+                    "score",
+                    "difference",
+                    "95% interval",
+                    "team interval",
+                    "draws better",
+                    "verdict",
+                ],
                 rows,
-                left=(0, 1, 5),
+                left=(0, 1, 6),
             ),
         ]
     )
@@ -867,7 +882,7 @@ def controls_report(controls, power, demos: list, seeds: dict) -> str:
             "",
             f"{demo.description}. Expected: {demo.expectation}. {outcome}",
             "",
-            *[f"- {analysis.verdict(m)}" for m in analysis.models],
+            *[f"- {analysis.headline(m)}" for m in analysis.models],
             "",
             table(
                 ["model", "known gap (Brier)", "measured gap", "95% interval", "verdict"],
@@ -1018,13 +1033,237 @@ def real_size_report(equal, power: list, settings: dict) -> str:
         "rates a team wrongly keeps rating it wrongly for weeks, so its score differences are "
         "linked from one week to the next, and an interval that resamples single weeks does not "
         "allow for that. The false alarm rates here are what the scorer does when that link is "
-        "absent, and the real run could do worse. Nothing here says what any real model or "
-        "market would show.",
+        "absent. The same check with errors that last is in docs/results_lasting_errors.md, and "
+        "it shows how much worse the real run could do. Nothing here says what any real model "
+        "or market would show.",
         "",
         "It does fix how to read the real result. A gap smaller than the interval's half width "
         "could not be seen, so no difference means that and not that there is none. Needing both "
         "scores to agree keeps the false alarm rate down and costs some power, which is the "
         "mixed column.",
+        "",
+    ]
+    return "\n".join(out)
+
+
+def _lasts(persistence: float) -> str:
+    """How long an error lasts, from the share of it that carries on to the next round."""
+    if persistence >= 1.0:
+        return "the whole run"
+    weeks = 1.0 / (1.0 - persistence)
+    if weeks < 1.5:
+        return "new every week"
+    return "the whole run" if weeks > 200 else f"about {weeks:.0f} weeks"
+
+
+def _beats_and_calls(result, rule: str) -> str:
+    calls = percent(result.calls(rule) / result.replicates, 1)
+    return f"{percent(result.share(BEATS, rule), 1)} ({calls})"
+
+
+def _team_interval_made(results: list) -> str:
+    """How often the interval that links a team's matches could not be made."""
+    every = [r for cell in results for r in cell]
+    missing = sum(r.without_team_interval for r in every)
+    judged = sum(r.replicates for r in every)
+    if not missing:
+        return (
+            "The interval that links a team's matches could be made in all "
+            f"{judged:,} judgements of a forecaster against the market."
+        )
+    worst = max(every, key=lambda r: r.without_team_interval)
+    return (
+        f"The interval that links a team's matches could not be made in {missing:,} of "
+        f"{judged:,} judgements of a forecaster against the market, because its variance "
+        "estimate was not above zero. In one cell it could not be made in "
+        f"{worst.without_team_interval} of {worst.replicates} sets, for market errors of "
+        f"{worst.size:.2f} that last {_lasts(worst.persistence)} and a forecaster's of "
+        f"{worst.forecaster_size:.2f}. A set without it counts as no call by that interval, so "
+        "it is never a false alarm for the rule that needs both, and it costs that rule some "
+        "power."
+    )
+
+
+def lasting_errors_report(results: list, settings: dict) -> str:
+    """The report on the rule that decides when a forecast error lasts from week to week.
+
+    `results` has a list for each cell, the market's error and how long errors last, and in it a
+    result for each forecaster, the first being as good as the market. `settings` holds the sizes
+    and whether they are the size of the planned run.
+    """
+    teams, seasons, draws = settings["teams"], settings["seasons"], settings["draws"]
+    first = results[0][0]
+    sets = first.replicates
+    sizes = sorted(Counter(teams).items(), reverse=True)
+    made_of = _and(
+        [
+            f"{_count(n, 'league')} of {size} teams" if i == 0 else f"{n} of {size}"
+            for i, (size, n) in enumerate(sizes)
+        ]
+    )
+    planned = ", the size of the planned first run" if settings["planned"] else ""
+    equal = [cell[0] for cell in results]
+    (first_size, first_cost), *more = [
+        (
+            size,
+            sum(r.excess for r in equal if r.size == size) / sum(r.size == size for r in equal),
+        )
+        for size in sorted({r.size for r in equal})
+    ]
+    costs = (
+        f"On average, an error of {first_size:.2f} puts a forecast's Brier score "
+        f"{1000.0 * first_cost:.1f} thousandths above the truth's"
+        + "".join(f", and one of {size:.2f}, {1000.0 * cost:.1f} above" for size, cost in more)
+        + "."
+    )
+    out = [
+        "# Face-Value: does the rule that decides still hold when a forecast error lasts?",
+        "",
+        "Every number here comes from simulated leagues, where the right answer is known because "
+        "it was set. They test the scorer at the size of the planned first real run. They say "
+        "nothing about any real league or market.",
+        "",
+        f"A set is {_count(len(teams), 'league')} played over the same "
+        f"{_count(seasons, 'season')}: {made_of}, {first.matches:,} matches in all{planned}. "
+        "Team strengths drift and goals are drawn from a Poisson model. The market and the "
+        "forecaster each read every team's attack and defence with an error of their own, made "
+        "independently of the other's, and the error carries on from one round to the next. "
+        "It is new every week, or it lasts for about ten weeks, or about fifty, or for the whole "
+        "run. A forecaster that rates a team wrongly is then wrong about it in every match the "
+        "team plays until the error fades, which is how a real model errs. The market's quote has "
+        "a 5% margin and odds rounded to two places. Each check runs "
+        f"{sets} sets, with {draws:,} bootstrap draws.",
+        "",
+        "Two intervals are compared. The first resamples whole calendar weeks across the leagues. "
+        "It is the one the report's rule uses, and it allows for matches played together. It does "
+        "not allow for a team's matches being linked from week to week. The second lets any two "
+        "matches that share a team be linked, whenever they were played. The rule is the one the "
+        "report uses: a forecaster beats the closing line only when the whole interval is below "
+        "zero on both Brier score and log loss, and is worse only when it is above zero on both. "
+        "Where both intervals are asked, a call counts only when the two make the same one.",
+        "",
+        "## How often do they call a difference when there is none?",
+        "",
+        "The forecaster and the market make errors of the same size that last equally long, so "
+        "they are equally good and the right answer is no difference. A call is a false alarm. "
+        "The size of an error is its spread in the log of a team's goal rate. "
+        f"{costs} Spreads are in thousandths of Brier score. "
+        "The real spread is how much the forecaster's score minus the "
+        f"market's varies from set to set, over {sets} sets, and an interval that is right is "
+        "about 1.96 times it in half width. What each interval implies is its half width over "
+        "1.96, averaged over the sets. Each share is the share of sets in which the rule says "
+        "beats, and the share that it called any difference, in either direction, is in "
+        "brackets.",
+        "",
+    ]
+    rows = [
+        [
+            f"{r.size:.2f}",
+            _lasts(r.persistence),
+            f"{1000.0 * r.spread:.2f}",
+            f"{1000.0 * r.week_error:.2f}",
+            "n/a" if r.team_error != r.team_error else f"{1000.0 * r.team_error:.2f}",
+            _beats_and_calls(r, "week"),
+            _beats_and_calls(r, "both"),
+        ]
+        for r in equal
+    ]
+    out += [
+        table(
+            [
+                "error",
+                "it lasts",
+                "real spread",
+                "week interval implies",
+                "team interval implies",
+                "week rule: beats (any call)",
+                "both rules: beats (any call)",
+            ],
+            rows,
+            left=2,
+        ),
+        "",
+    ]
+    worst = max(equal, key=lambda r: r.share(BEATS, "week"))
+    widest = max(equal, key=lambda r: r.calls("week"))
+    sure = max(equal, key=lambda r: r.share(BEATS, "both"))
+    low, high = wilson(worst.week[BEATS], sets)
+    out += [
+        "A 95% interval on one score should be wrong in about 5% of sets, half in each "
+        "direction, and the rule needs both scores to agree, so it should call a difference in "
+        "fewer than 5% of sets and say beats in fewer than 2.5%. "
+        f"The rule as it stands said beats in at most {worst.week[BEATS]} of {sets} sets "
+        f"({percent(worst.share(BEATS, 'week'), 1)}, 95% range {percent(low, 1)} to "
+        f"{percent(high, 1)}), for errors of {worst.size:.2f} that last "
+        f"{_lasts(worst.persistence)}, and called a difference in at most {widest.calls('week')} "
+        f"({percent(widest.calls('week') / sets, 1)}), for errors of {widest.size:.2f} that "
+        f"last {_lasts(widest.persistence)}. Where both intervals have to make the call, the "
+        f"largest share that said beats was {percent(sure.share(BEATS, 'both'), 1)}, for errors "
+        f"of {sure.size:.2f} that last {_lasts(sure.persistence)}.",
+        "",
+        _team_interval_made(results),
+        "",
+        "## How big a gap can it find?",
+        "",
+    ]
+    power = [cell for cell in results if len(cell) > 1]
+    for size in sorted({cell[0].size for cell in power}):
+        cells = sorted((c for c in power if c[0].size == size), key=lambda c: c[0].persistence)
+        short, long = cells[0], cells[-1]
+        mean_lead = [
+            -sum(c[k].mean_difference["brier"] for c in cells) / len(cells)
+            for k in range(len(short))
+        ]
+        market_cost = sum(c[0].market_excess for c in cells) / len(cells)
+        out += [
+            f"The market's error is {size:.2f}, which puts its Brier score about "
+            f"{1000.0 * market_cost:.1f} thousandths above the truth's, and the forecaster's "
+            "error falls. A lead is the forecaster's Brier score below the market's, in "
+            "thousandths, averaged over every way an error can last, and a minus sign is a "
+            "deficit. A forecaster with no error leads by the whole of the market's cost. The "
+            "first row has no advantage at all, so its shares are false alarm rates. The shares "
+            f"are those that say beats, where errors are {_lasts(short[0].persistence)} and "
+            f"where they last {_lasts(long[0].persistence)}.",
+            "",
+        ]
+        rows = [
+            [
+                f"{a.forecaster_size:.2f}",
+                thousandths(lead),
+                percent(a.share(BEATS, "week"), 0),
+                percent(a.share(BEATS, "both"), 0),
+                percent(b.share(BEATS, "week"), 0),
+                percent(b.share(BEATS, "both"), 0),
+            ]
+            for lead, a, b in zip(mean_lead, short, long, strict=True)
+        ]
+        out += [
+            table(
+                [
+                    "forecaster error",
+                    "Brier lead",
+                    f"{_lasts(short[0].persistence)}: week rule",
+                    f"{_lasts(short[0].persistence)}: both rules",
+                    f"{_lasts(long[0].persistence)}: week rule",
+                    f"{_lasts(long[0].persistence)}: both rules",
+                ],
+                rows,
+                left=0,
+            ),
+            "",
+        ]
+    out += [
+        "## What this says about the real run",
+        "",
+        "These leagues are made up, and the errors in them are of one kind: a wrong reading of "
+        "a team's strength that fades at a set rate. Real models and markets err in other ways "
+        "as well, and nobody knows how long a real model's errors last. The checks show what "
+        "the interval of whole weeks allows for and what it does not. They do not say what any "
+        "real model or market would show.",
+        "",
+        "The interval that links a team's matches is a second look and not a replacement. It "
+        "asks for many teams, and the planned run has about a hundred. Where it and the interval "
+        "of whole weeks disagree, the run has not shown that the model beats the closing line.",
         "",
     ]
     return "\n".join(out)

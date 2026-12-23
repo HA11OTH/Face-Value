@@ -17,13 +17,19 @@ model and the market, on the same matches. Its uncertainty comes from a bootstra
 whole calendar weeks, not single matches, because matches in the same week share conditions and
 are not independent. The model "beats the closing line" only when the whole 95% interval of the
 difference is below zero.
+
+Resampling weeks does not allow for a model that rates the same team wrongly week after week, so
+its score gaps are linked across weeks. `team_interval` is the second look: an interval in which
+any two matches that share a team may be linked, whenever they were played.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.stats import norm
 
 from .backtest import Backtest
 
@@ -97,6 +103,40 @@ class WeekResampler:
         return float(low), float(high)
 
 
+def team_interval(
+    values: np.ndarray, home: np.ndarray, away: np.ndarray, level: float = 0.95
+) -> tuple[float, float]:
+    """An interval for the mean of `values` that lets matches sharing a team be linked.
+
+    `home` and `away` number the two teams of each match, which must differ. The variance of the
+    mean is taken as the sum over every pair of matches that share a team, however far apart in
+    time, of the product of their departures from the mean. That sum is the squared total of
+    each team's departures, added up over the teams, less the squared total of each pair of
+    teams' departures, because two matches between the same teams share both of them and are
+    counted twice in the first part. Pairs that are in fact unlinked add noise and no bias.
+    The interval is the mean plus and minus the normal multiple of the standard error. It is NaN
+    when there are fewer than two matches or the variance comes out at zero or below, as it must
+    when only two teams play each other. It needs many teams: with a dozen it comes out too narrow,
+    and the planned run has about a hundred.
+    """
+    n = len(values)
+    if n < 2:
+        return math.nan, math.nan
+    centred = values - values.mean()
+    teams = int(max(home.max(), away.max())) + 1
+    by_team = np.bincount(home, weights=centred, minlength=teams)
+    by_team = by_team + np.bincount(away, weights=centred, minlength=teams)
+    pair = np.minimum(home, away) * teams + np.maximum(home, away)
+    _, inverse = np.unique(pair, return_inverse=True)
+    by_pair = np.bincount(inverse, weights=centred)
+    variance = float((by_team**2).sum() - (by_pair**2).sum())
+    if not variance > 1e-9 * float((centred**2).sum()):
+        return math.nan, math.nan
+    half = float(norm.ppf(0.5 + level / 2.0)) * math.sqrt(variance) / n
+    mean = float(values.mean())
+    return mean - half, mean + half
+
+
 @dataclass(frozen=True)
 class Comparison:
     model: str
@@ -108,10 +148,19 @@ class Comparison:
     high: float
     p_better: float  # share of bootstrap draws in which the model scored better
     verdict: str
+    team_low: float = math.nan  # the interval of `team_interval`, NaN when it has none
+    team_high: float = math.nan
 
     @property
     def model_beats_market(self) -> bool:
         return self.verdict == BEATS
+
+    @property
+    def team_verdict(self) -> str:
+        """What the team level interval says. It says no difference where it has no interval."""
+        if math.isnan(self.team_low) or math.isnan(self.team_high):
+            return NEITHER
+        return verdict_for(self.team_low, self.team_high)
 
 
 def verdict_for(low: float, high: float) -> str:
@@ -132,6 +181,7 @@ def compare(
     theirs = score(bt.market_probs, bt.outcomes)
     gap = mine - theirs
     low, high = resampler.interval(gap)
+    team_low, team_high = team_interval(gap, *bt.team_ids)
     return Comparison(
         model=model,
         metric=metric,
@@ -142,6 +192,8 @@ def compare(
         high=high,
         p_better=float((resampler.means(gap) < 0.0).mean()),
         verdict=verdict_for(low, high),
+        team_low=team_low,
+        team_high=team_high,
     )
 
 

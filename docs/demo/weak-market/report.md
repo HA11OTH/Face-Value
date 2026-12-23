@@ -5,8 +5,8 @@ Produced by `face-value 0.1.0`.
 ## Result
 
 - base rate cannot be told apart from the closing line on Brier score or log loss.
-- elo beats the closing line on Brier score and on log loss.
-- poisson beats the closing line on Brier score and on log loss.
+- elo beats the closing line on Brier score and on log loss. The interval that links a team's matches could not be made for this sample, because its variance estimate was not above zero, so this is not a confirmed result.
+- poisson beats the closing line on Brier score and on log loss. The interval that links a team's matches could not be made for this sample, because its variance estimate was not above zero, so this is not a confirmed result.
 
 On this sample a Brier score gap smaller than about 0.0103 could not be told from zero, so a real but smaller edge would not show up. A verdict of no difference means that this run could not see one, not that there is none.
 
@@ -37,17 +37,19 @@ Mean score per match. Lower is better.
 
 Model score minus the closing line's score on the same matches, so below zero means the model did better. The interval comes from resampling whole weeks (2,000 draws), and draws better is the share of those draws in which the model scored better. The verdict is read from the Brier score and log loss; the ranked probability score is shown for information.
 
-| model | score | difference | 95% interval | draws better | verdict |
-| :--- | :--- | ---: | ---: | ---: | :--- |
-| base rate | Brier score | +0.0074 | -0.0054 to +0.0199 | 13% | no detectable difference |
-| base rate | Log loss | +0.0030 | -0.0182 to +0.0231 | 39% | no detectable difference |
-| base rate | Ranked probability score | +0.0065 | +0.0009 to +0.0119 | 1% | worse than the closing line |
-| elo | Brier score | -0.0137 | -0.0253 to -0.0025 | 99% | beats the closing line |
-| elo | Log loss | -0.0247 | -0.0431 to -0.0074 | 100% | beats the closing line |
-| elo | Ranked probability score | -0.0043 | -0.0092 to +0.0004 | 96% | no detectable difference |
-| poisson | Brier score | -0.0202 | -0.0306 to -0.0099 | 100% | beats the closing line |
-| poisson | Log loss | -0.0355 | -0.0532 to -0.0193 | 100% | beats the closing line |
-| poisson | Ranked probability score | -0.0069 | -0.0115 to -0.0025 | 100% | beats the closing line |
+The team interval is for the same difference. It lets any two matches that share a team be linked, whenever they were played, which resampling whole weeks does not allow for, and it needs many teams to be right. A verdict of beats is confirmed only where this interval is below zero on both scores too, and the result above says whether it is.
+
+| model | score | difference | 95% interval | team interval | draws better | verdict |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- |
+| base rate | Brier score | +0.0074 | -0.0054 to +0.0199 | -0.0145 to +0.0292 | 13% | no detectable difference |
+| base rate | Log loss | +0.0030 | -0.0182 to +0.0231 | -0.0285 to +0.0344 | 39% | no detectable difference |
+| base rate | Ranked probability score | +0.0065 | +0.0009 to +0.0119 | -0.0044 to +0.0173 | 1% | worse than the closing line |
+| elo | Brier score | -0.0137 | -0.0253 to -0.0025 | n/a | 99% | beats the closing line |
+| elo | Log loss | -0.0247 | -0.0431 to -0.0074 | -0.0343 to -0.0151 | 100% | beats the closing line |
+| elo | Ranked probability score | -0.0043 | -0.0092 to +0.0004 | -0.0075 to -0.0012 | 96% | no detectable difference |
+| poisson | Brier score | -0.0202 | -0.0306 to -0.0099 | n/a | 100% | beats the closing line |
+| poisson | Log loss | -0.0355 | -0.0532 to -0.0193 | n/a | 100% | beats the closing line |
+| poisson | Ranked probability score | -0.0069 | -0.0115 to -0.0025 | n/a | 100% | beats the closing line |
 
 ## How much the margin method matters
 

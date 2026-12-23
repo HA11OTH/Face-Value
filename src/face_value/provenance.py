@@ -114,6 +114,7 @@ def run_record(
     load: LoadReport,
     bt: Backtest,
     verdicts: dict[str, str],
+    team_checks: dict[str, str],
     report_sha256: str,
 ) -> dict:
     audit = bt.audit()
@@ -157,6 +158,7 @@ def run_record(
             "passed": audit.passed,
         },
         "verdicts": verdicts,
+        "team_checks": team_checks,
         "report_sha256": report_sha256,
     }
 

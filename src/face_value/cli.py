@@ -399,12 +399,13 @@ def run(
         load=load,
         bt=bt,
         verdicts={m: a.verdict(m) for m in a.models},
+        team_checks={m: a.team_note(m) for m in a.models},
         report_sha256=sha256_text((out / "report.md").read_text(encoding="utf-8")),
     )
     written.append(write_run_json(out, record))
     typer.echo("")
     for model in a.models:
-        typer.echo(f"{a.verdict(model)}.")
+        typer.echo(a.headline(model))
     typer.echo(
         f"A Brier score gap smaller than about {a.smallest_visible_gap():.4f} could not be "
         "seen in this sample."

@@ -9,12 +9,15 @@ from face_value.backtest import season_from_date, walk_forward
 from face_value.data import LoadReport
 from face_value.models import default_models
 from face_value.report import (
+    _lasts,
     controls_report,
+    lasting_errors_report,
     percent,
     plain,
     real_size_report,
     run_report,
     signed,
+    span,
     table,
     thousandths,
 )
@@ -24,6 +27,7 @@ from face_value.simulate import (
     REAL_LEAGUE_TEAMS,
     REAL_SEASONS,
     SCENARIOS,
+    LastingReplicate,
     PoolReplicate,
     SimConfig,
     pool_matches,
@@ -31,12 +35,14 @@ from face_value.simulate import (
     run_demo,
     run_power_curve,
     simulate_league,
+    summarise_lasting,
     summarise_pool,
 )
 
 from .conftest import market_with_earlier_prices
 
 DASHES = tuple(chr(code) for code in (0x2014, 0x2013, 0x2212))
+NAN = float("nan")
 
 
 @pytest.fixture(scope="module")
@@ -152,6 +158,8 @@ def test_the_controls_report_reads_the_results_and_the_demos():
     for result in demos:
         assert f"### {result.demo.name}" in text
         assert f"demo/{result.demo.folder}/report.md" in text
+        for model in result.analysis.models:
+            assert f"\n- {result.analysis.headline(model)}\n" in text
     assert (
         "known gap (Brier)" in text and "![How often a real advantage is found](power.png)" in text
     )
@@ -170,6 +178,93 @@ def test_a_verdict_that_differs_between_the_two_scores_says_which_went_which_way
     assert mixed.verdict("elo") == (
         "elo is mixed against the closing line: Brier score beats it, log loss is not different"
     )
+
+
+def _claim(analysis, week, team):
+    """The analysis with elo's two headline comparisons set to a verdict and a team interval.
+
+    `week` is the verdict of the interval of whole weeks on each score, `team` the interval of the
+    team check on each, as (low, high).
+    """
+    place = {"brier": 0, "log loss": 1}
+    changed = [
+        dataclasses.replace(
+            c,
+            verdict=week[place[c.metric]],
+            team_low=team[place[c.metric]][0],
+            team_high=team[place[c.metric]][1],
+        )
+        if c.model == "elo" and c.metric in place
+        else c
+        for c in analysis.comparisons
+    ]
+    return dataclasses.replace(analysis, comparisons=changed)
+
+
+BELOW, ACROSS = (-0.02, -0.01), (-0.02, 0.01)
+AGREES = "The interval that links a team's matches agrees: it is below zero on both scores too."
+DISAGREES = (
+    "The interval that links a team's matches does not agree: it is not below zero on both "
+    "scores, so this is not a confirmed result."
+)
+UNMADE = (
+    "The interval that links a team's matches could not be made for this sample, because its "
+    "variance estimate was not above zero, so this is not a confirmed result."
+)
+
+
+def test_a_claim_of_beating_the_line_is_checked_by_the_interval_that_links_a_teams_matches(
+    analysis,
+):
+    for team, note in (
+        ((BELOW, BELOW), AGREES),
+        ((BELOW, ACROSS), DISAGREES),
+        ((ACROSS, ACROSS), DISAGREES),
+        ((BELOW, (0.01, 0.02)), DISAGREES),
+        ((BELOW, (NAN, NAN)), UNMADE),
+        (((NAN, NAN), (NAN, NAN)), UNMADE),
+    ):
+        claim = _claim(analysis, (BEATS, BEATS), team)
+        assert claim.team_note("elo") == note
+        assert claim.headline("elo") == f"{claim.verdict('elo')}. {note}"
+        assert claim.verdict("elo").startswith("elo beats the closing line")
+
+
+def test_the_team_interval_has_nothing_to_say_about_a_verdict_that_is_not_beats(analysis):
+    for week in ((WORSE, WORSE), (NEITHER, NEITHER), (BEATS, NEITHER), (BEATS, WORSE)):
+        claim = _claim(analysis, week, (BELOW, BELOW))
+        assert claim.team_note("elo") == ""
+        assert claim.headline("elo") == f"{claim.verdict('elo')}."
+
+
+def test_the_result_says_for_each_claim_of_beating_whether_the_team_interval_agrees(analysis):
+    for team, note in (((BELOW, BELOW), AGREES), ((BELOW, ACROSS), DISAGREES)):
+        text = run_report(_claim(analysis, (BEATS, BEATS), team))
+        result = text.split("## Result")[1].split("##")[0]
+        assert f"- elo beats the closing line on Brier score and on log loss. {note}\n" in result
+        assert result.count("The interval that links") == 1  # for the one model that beats
+    quiet = run_report(_claim(analysis, (NEITHER, NEITHER), (BELOW, BELOW)))
+    assert "The interval that links" not in quiet.split("## Result")[1].split("##")[0]
+
+
+def test_the_comparison_table_gives_the_team_interval_beside_the_week_interval(analysis):
+    claim = _claim(analysis, (BEATS, BEATS), ((-0.0234, -0.0123), (NAN, NAN)))
+    section = run_report(claim).split("## Against the closing line")[1].split("\n## ")[0]
+    header = (
+        "| model | score | difference | 95% interval | team interval | draws better | verdict |"
+    )
+    assert header in section and "| :--- | :--- | ---: | ---: | ---: | ---: | :--- |" in section
+    brier = next(c for c in claim.comparisons if c.model == "elo" and c.metric == "brier")
+    row = (
+        f"| elo | Brier score | {signed(brier.difference)} | {span(brier.low, brier.high)} "
+        f"| -0.0234 to -0.0123 | {percent(brier.p_better, 0)} | beats the closing line |"
+    )
+    assert row in section
+    loss = next(c for c in claim.comparisons if c.model == "elo" and c.metric == "log loss")
+    assert f"| {span(loss.low, loss.high)} | n/a | " in section  # no team interval, no number
+    assert "A verdict of beats is confirmed only where this interval is below zero" in section
+    other = next(c for c in analysis.comparisons if c.model == "poisson" and c.metric == "brier")
+    assert span(other.team_low, other.team_high) in section
 
 
 def test_the_report_warns_when_scored_matches_have_stale_pinnacle_prices(analysis):
@@ -462,7 +557,189 @@ def test_the_real_size_report_describes_a_set_in_plain_words():
 def test_the_real_size_report_says_what_the_sets_cannot_show_and_has_no_dashes():
     text = _real_size_text()
     assert "keeps rating it wrongly for weeks" in text
-    assert "the real run could do worse" in text
+    assert "when that link is absent. The same check with errors that last is in" in text
+    assert (
+        "docs/results_lasting_errors.md, and it shows how much worse the real run could do" in text
+    )
     assert "no difference means that and not that there is none" in text
     for dash in DASHES:
         assert dash not in text
+
+
+def _lasting_cell(size, persistence, forecasters, shape, excess=0.002):
+    """Results for one cell: ten sets for each forecaster, from (verdicts, gap) groups.
+
+    A forecaster of the market's size is `excess` from the truth in Brier, and the market is
+    half as far again from it.
+    """
+    out = []
+    for noise in forecasters:
+        records = [
+            LastingReplicate(
+                (week,) * 2,
+                (team,) * 2,
+                (gap, 2 * gap),
+                half,
+                team_half,
+                market_excess=1.5 * excess,
+                excess=excess if noise == size else 0.0,
+            )
+            for how_many, week, team, gap, half, team_half in shape(noise)
+            for _ in range(how_many)
+        ]
+        out.append(summarise_lasting(size, persistence, noise, records, matches=pool_matches()))
+    return out
+
+
+def _lasting_text(teams=REAL_LEAGUE_TEAMS, seasons=REAL_SEASONS, planned=True):
+    """A report on hand made sets, with a different story in each cell so that none is a tie."""
+
+    def of(noise_groups):
+        return lambda noise: noise_groups[noise]
+
+    # (how many sets, week verdict, team verdict, Brier gap, half width of week and team intervals)
+    small_calm = of(
+        {0.05: [(2, BEATS, BEATS, -0.004, 0.002, 0.004), (8, NEITHER, NEITHER, 0.0, 0.002, 0.004)]}
+    )
+    small_lasting = of(
+        {
+            0.05: [
+                (1, BEATS, BEATS, -0.004, 0.004, 0.008),
+                (2, BEATS, NEITHER, -0.003, 0.004, 0.008),
+                (1, WORSE, WORSE, 0.004, 0.004, 0.008),
+                (1, WORSE, NEITHER, 0.003, 0.004, 0.008),
+                (5, NEITHER, NEITHER, 0.0, 0.004, 0.008),
+            ]
+        }
+    )
+    quiet = [(10, NEITHER, NEITHER, 0.0, 0.003, 0.006)]
+    found_calm = [
+        (6, BEATS, BEATS, -0.009, 0.003, 0.006),
+        (2, BEATS, NEITHER, -0.009, 0.003, 0.006),
+        (2, NEITHER, NEITHER, 0.0, 0.003, NAN),  # two sets whose team interval could not be made
+    ]
+    found_lasting = [
+        (4, BEATS, BEATS, -0.010, 0.003, 0.006),
+        (3, BEATS, NEITHER, -0.010, 0.003, 0.006),
+        (3, NEITHER, NEITHER, 0.0, 0.003, 0.006),
+    ]
+    results = [
+        _lasting_cell(0.05, 0.0, (0.05,), small_calm, excess=0.0018),
+        _lasting_cell(0.05, 0.998, (0.05,), small_lasting, excess=0.0022),
+        _lasting_cell(0.12, 0.0, (0.12, 0.0), of({0.12: quiet, 0.0: found_calm}), excess=0.0100),
+        _lasting_cell(
+            0.12, 0.998, (0.12, 0.0), of({0.12: quiet, 0.0: found_lasting}), excess=0.0120
+        ),
+    ]
+    settings = {"teams": teams, "seasons": seasons, "draws": 10_000, "planned": planned}
+    return lasting_errors_report(results, settings)
+
+
+def test_how_long_an_error_lasts_is_told_in_weeks_from_the_share_that_carries_on():
+    assert _lasts(0.0) == "new every week" and _lasts(0.9) == "about 10 weeks"
+    assert _lasts(0.98) == "about 50 weeks" and _lasts(0.998) == "the whole run"
+    assert _lasts(1.0) == "the whole run"  # nothing carries on more than all of it
+    assert _lasts(0.3) == "new every week"  # a week and a bit is not "about 1 weeks"
+    assert _lasts(0.4) == "about 2 weeks" and _lasts(0.995) == "about 200 weeks"
+
+
+def test_the_lasting_report_tables_the_spread_and_what_each_interval_implies():
+    text = _lasting_text()
+    assert (
+        "| error | it lasts | real spread | week interval implies | team interval implies | "
+        "week rule: beats (any call) | both rules: beats (any call) |"
+    ) in text
+    calm = 1000.0 * np.std([-0.004, -0.004, *[0.0] * 8], ddof=1)
+    lasting = 1000.0 * np.std([-0.004, -0.003, -0.003, 0.004, 0.003, *[0.0] * 5], ddof=1)
+    assert (
+        f"| 0.05 | new every week | {calm:.2f} | 1.02 | 2.04 | 20.0% (20.0%) | 20.0% (20.0%) |"
+        in text
+    )
+    assert (
+        f"| 0.05 | the whole run | {lasting:.2f} | 2.04 | 4.08 | 30.0% (50.0%) | 10.0% (20.0%) |"
+        in text
+    )
+    assert "| 0.12 | new every week | 0.00 | 1.53 | 3.06 | 0.0% (0.0%) | 0.0% (0.0%) |" in text
+    assert "| 0.12 | the whole run | 0.00 | 1.53 | 3.06 | 0.0% (0.0%) | 0.0% (0.0%) |" in text
+    assert "| 0.12 | about 10 weeks |" not in text
+
+
+def test_the_lasting_report_says_so_when_a_team_interval_cannot_be_made():
+    def no_team_interval(noise):
+        return [(10, NEITHER, NEITHER, 0.0, 0.002, float("nan"))]
+
+    results = [_lasting_cell(0.05, 0.0, (0.05,), no_team_interval)]
+    settings = {"teams": (4, 4), "seasons": 1, "draws": 100, "planned": False}
+    text = lasting_errors_report(results, settings)
+    assert "| 0.05 | new every week | 0.00 | 1.02 | n/a | 0.0% (0.0%) | 0.0% (0.0%) |" in text
+
+
+def test_the_lasting_report_says_what_an_error_of_each_size_costs_in_brier_score():
+    text = _lasting_text()
+    assert (
+        "On average, an error of 0.05 puts a forecast's Brier score 2.0 thousandths above the "
+        "truth's, and one of 0.12, 11.0 above."
+    ) in text
+
+
+def test_the_lasting_report_names_the_cells_with_the_most_false_alarms():
+    text = _lasting_text()
+    assert (
+        "said beats in at most 3 of 10 sets (30.0%, 95% range 10.8% to 60.3%), for errors of "
+        "0.05 that last the whole run, and called a difference in at most 5 (50.0%), for errors "
+        "of 0.05 that last the whole run."
+    ) in text
+    assert (
+        "the largest share that said beats was 20.0%, for errors of 0.05 that last new every week."
+    ) in text
+
+
+def test_the_lasting_report_says_how_often_the_team_interval_could_not_be_made():
+    text = _lasting_text()
+    assert (
+        "The interval that links a team's matches could not be made in 2 of 60 judgements of a "
+        "forecaster against the market, because its variance estimate was not above zero. In one "
+        "cell it could not be made in 2 of 10 sets, for market errors of 0.12 that last new "
+        "every week and a forecaster's of 0.00. A set without it counts as no call by that "
+        "interval, so it is never a false alarm for the rule that needs both, and it costs that "
+        "rule some power."
+    ) in text
+    results = [
+        _lasting_cell(0.05, 0.0, (0.05,), lambda noise: [(10, NEITHER, NEITHER, 0.0, 0.002, 0.004)])
+    ]
+    settings = {"teams": (4, 4), "seasons": 1, "draws": 100, "planned": False}
+    every = lasting_errors_report(results, settings)
+    assert "could be made in all 10 judgements of a forecaster against the market." in every
+    assert "could not be made in" not in every
+
+
+def test_the_lasting_report_gives_the_lead_and_how_often_it_was_found_where_errors_last():
+    text = _lasting_text()
+    assert (
+        "| forecaster error | Brier lead | new every week: week rule | "
+        "new every week: both rules | the whole run: week rule | the whole run: both rules |\n"
+        "| ---: | ---: | ---: | ---: | ---: | ---: |"
+    ) in text
+    assert "| 0.12 | 0.00 | 0% | 0% | 0% | 0% |" in text
+    assert "| 0.00 | +7.10 | 80% | 60% | 70% | 40% |" in text
+    assert (
+        "The market's error is 0.12, which puts its Brier score about 16.5 thousandths above "
+        "the truth's, and the forecaster's error falls."
+    ) in text
+    assert "A forecaster with no error leads by the whole of the market's cost." in text
+    assert text.count("The market's error is ") == 1  # none for the size with no forecasters
+
+
+def test_the_lasting_report_describes_a_set_in_plain_words_and_has_no_dashes():
+    full = _lasting_text()
+    assert (
+        f"A set is 5 leagues played over the same {REAL_SEASONS} seasons: "
+        "3 leagues of 20 teams and 2 of 18, "
+    ) in full
+    assert f"{pool_matches():,} matches in all, the size of the planned first run. " in full
+    assert "Each check runs 10 sets, with 10,000 bootstrap draws." in full
+    assert "each read every team's attack and defence with an error of their own, made" in full
+    assert "the size of the planned first run" not in _lasting_text(planned=False)
+    assert "The interval that links a team's matches is a second look" in full
+    for dash in DASHES:
+        assert dash not in full

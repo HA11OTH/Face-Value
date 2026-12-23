@@ -16,6 +16,7 @@ from face_value.data import (
     parse_csv,
     parse_date,
     parse_file_name,
+    result_mismatches,
     stale_line,
 )
 
@@ -330,3 +331,47 @@ def test_a_load_report_prints_the_warning_only_when_there_are_stale_prices():
     assert not any("warning" in line for line in quiet.lines())
     loud = LoadReport(files=1, rows=10, kept=10, priced=10, stale=3)
     assert loud.lines()[-1] == "warning: " + stale_line(3)
+
+
+@pytest.mark.parametrize("cell", ["inf", "-inf", "nan", "1e999", "two", "-1"])
+def test_a_score_that_is_not_a_count_of_goals_leaves_the_row_out(cell):
+    row = f"E0,12/08/23,15:00,Aldermoor,Brackley Town,{cell},1,H,,,,2.05,3.50,3.70,,,,,,"
+    matches, report = parse_csv(f"{HEADER}\n{row}\n")
+    assert matches == [] and report.skipped == {"without a full-time score": 1}
+
+
+def test_a_space_around_a_column_name_does_not_hide_the_column():
+    spaced = ",".join(f" {name} " for name in HEADER.split(","))
+    assert parse_csv("\n".join([spaced, *ROWS]) + "\n") == parse_csv(TEXT)
+
+
+def test_a_result_letter_that_disagrees_with_the_score_is_found():
+    assert result_mismatches(TEXT) == []
+    wrong = TEXT.replace("Brackley Town,2,1,H", "Brackley Town,2,1,A")
+    assert result_mismatches(wrong) == ["12/08/23 Aldermoor v Brackley Town, 2-1 marked A"]
+
+
+def test_a_missing_or_unknown_result_letter_is_not_a_disagreement():
+    for letter in ("", "?", "h"):
+        assert result_mismatches(TEXT.replace("2,1,H", f"2,1,{letter}")) == []
+    assert result_mismatches("") == []
+
+
+def test_the_exchange_is_its_own_source_with_its_own_earlier_price():
+    header = "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,BFEH,BFED,BFEA,BFECH,BFECD,BFECA"
+    row = "E0,17/08/2024,Aldermoor,Dunmere,1,0,2.10,3.55,3.80,2.04,3.60,3.95"
+    text = f"{header}\n{row}\n"
+    matches, report = parse_csv(text, price_source="exchange")
+    assert matches[0].odds.as_tuple() == (2.04, 3.60, 3.95)
+    assert matches[0].odds.source == "Betfair Exchange closing" and matches[0].odds.closing
+    assert matches[0].earlier.as_tuple() == (2.10, 3.55, 3.80)
+    assert matches[0].earlier.source == "Betfair Exchange, taken before closing"
+    assert report.priced == report.earlier == 1
+
+
+def test_best_reads_the_bookmakers_and_never_the_exchange():
+    header = "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,BFECH,BFECD,BFECA"
+    text = f"{header}\nE0,17/08/2024,Aldermoor,Dunmere,1,0,2.04,3.60,3.95\n"
+    for source in ("best", "pinnacle", "average", "bet365"):
+        matches, _ = parse_csv(text, price_source=source, include_earlier=True)
+        assert matches[0].odds is None, source

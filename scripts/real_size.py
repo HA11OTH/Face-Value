@@ -150,7 +150,8 @@ def main(argv: list[str] | None = None) -> None:
         "planned": is_planned_size(teams, seasons),
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(real_size_report(equal, power, settings), encoding="utf-8")
+    text = real_size_report(equal, power, settings)
+    args.out.write_text(text, encoding="utf-8", newline="\n")
     print(f"wrote {args.out}", file=sys.stderr)
 
 

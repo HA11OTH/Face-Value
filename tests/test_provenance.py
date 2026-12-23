@@ -33,8 +33,8 @@ def test_a_files_hash_is_its_sha256_whatever_its_size(tmp_path):
 
 def test_the_records_hold_names_hashes_and_counts_in_name_order(tmp_path):
     b, a = tmp_path / "E0_1920.csv", tmp_path / "D1_1920.csv"
-    b.write_text("one\n")
-    a.write_text("two\n")
+    b.write_bytes(b"one\n")
+    a.write_bytes(b"two\n")
     load = LoadReport()
     load.parts = [("E0_1920.csv", LoadReport(rows=5, kept=4, priced=3, earlier=2))]
     records = file_records([b, a], load)

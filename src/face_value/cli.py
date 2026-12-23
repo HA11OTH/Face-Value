@@ -43,6 +43,7 @@ SOURCE_COLUMNS = {
     "pinnacle": "PSCH, PSCD and PSCA (Pinnacle closing)",
     "average": "AvgCH, AvgCD and AvgCA (market average closing)",
     "bet365": "B365CH, B365CD and B365CA (Bet365 closing)",
+    "exchange": "BFECH, BFECD and BFECA (Betfair Exchange closing)",
     "best": "PSCH/PSCD/PSCA, else AvgCH/AvgCD/AvgCA, else B365CH/B365CD/B365CA",
 }
 EDGE_FIELDS = [
@@ -160,6 +161,7 @@ def write_outputs(
             plan=plan,
         ),
         encoding="utf-8",
+        newline="\n",  # the same bytes on every system, so the recorded hash is the file's own
     )
     return [report_path, *(folder / n for n in names.values()), *written]
 
@@ -378,7 +380,7 @@ def run(
     records = file_records(list(files), load)
     plan_ref = plan_reference(the_plan) if the_plan else None
     command = (
-        f"face-value {__version__} run --plan {plan}"
+        f"face-value {__version__} run --plan {plan.as_posix()}"
         if the_plan
         else f"face-value {__version__} run {settings.command()}"
     )
@@ -530,7 +532,8 @@ def simulate(
         "power_image": "power.png",
     }
     path = out / "results_simulated.md"
-    path.write_text(controls_report(controls, power, demos, settings), encoding="utf-8")
+    text = controls_report(controls, power, demos, settings)
+    path.write_text(text, encoding="utf-8", newline="\n")
     typer.echo(f"wrote {path}")
     for result in demos:
         typer.echo(f"{result.demo.name}: {'as expected' if result.holds else 'NOT as expected'}")

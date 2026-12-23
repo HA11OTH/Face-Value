@@ -241,3 +241,62 @@ def test_other_price_sources_are_not_held_to_the_day_pinnacle_went_stale(tmp_pat
     result = check_files(files, warmup=10, price_source="average", score_from=dt.date(2025, 8, 1))
     assert result.ok
     assert not any("Pinnacle price dated" in line for line in [*result.notes, *result.all_problems])
+
+
+def _change_cell(path, row, column, value):
+    lines = path.read_text().splitlines()
+    cells = lines[row].split(",")
+    cells[lines[0].split(",").index(column)] = value
+    lines[row] = ",".join(cells)
+    path.write_text("\n".join(lines) + "\n")
+
+
+@pytest.mark.parametrize("price", ["1.01", "900"])
+def test_prices_no_bookmaker_would_put_up_are_a_note_and_not_a_problem(files, price):
+    target = next(p for p in files if p.name == "E0_2021.csv")
+    assert not any("imply" in n for f in check_files(files, warmup=90).files for n in f.notes)
+    _change_cell(target, 1, "PSCH", price)
+    _change_cell(target, 1, "PSCD", price)
+    result = check_files(files, warmup=90)
+    notes = by_name(result)["E0_2021.csv"].notes
+    assert result.ok
+    assert any(n.startswith("1 set(s) of prices imply less than 100% or more than 120%")
+               and "Pinnacle closing" in n for n in notes)  # fmt: skip
+
+
+def test_an_earlier_price_that_is_wrong_is_noted_too(tmp_path):
+    files = two_division_files(tmp_path, earlier=1.04)
+    target = next(p for p in files if p.name == "E0_2021.csv")
+    _change_cell(target, 1, "PSH", "900")
+    _change_cell(target, 1, "PSD", "900")
+    notes = by_name(check_files(files, warmup=90, include_earlier=False))["E0_2021.csv"].notes
+    assert any("taken before closing" in n for n in notes)
+
+
+def test_a_result_letter_against_the_score_is_a_note(files):
+    target = next(p for p in files if p.name == "E0_2021.csv")
+    letter = target.read_text().splitlines()[1].split(",")[6]
+    _change_cell(target, 1, "FTR", "A" if letter != "A" else "H")
+    result = check_files(files, warmup=90)
+    assert result.ok
+    assert any(n.startswith("1 result letter(s) disagree with the score: ")
+               for n in by_name(result)["E0_2021.csv"].notes)  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("source", "columns", "home", "noted"),
+    [
+        ("exchange", "BFEC", "3.02", False),  # a shade under 100% in all, which an exchange can be
+        ("exchange", "BFEC", "3.6", True),  # well under it
+        ("pinnacle", "PSC", "3.02", True),  # a bookmaker is never under it
+    ],
+)
+def test_how_far_under_the_whole_a_set_of_prices_may_be(tmp_path, source, columns, home, noted):
+    heads = ",".join(columns + side for side in "HDA")
+    path = tmp_path / "E0_2425.csv"
+    path.write_text(
+        f"Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,{heads}\n"
+        f"E0,17/08/2024,Aldermoor,Dunmere,1,0,{home},3.0,3.0\n"
+    )
+    result = check_files([path], price_source=source, warmup=0)
+    assert any("imply less than 100%" in n for n in result.files[0].notes) is noted

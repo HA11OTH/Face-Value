@@ -205,5 +205,6 @@ def load_plan(path: str | Path) -> Plan:
         settings=settings,
         leagues=tuple(league.upper() for league in leagues),
         seasons=tuple(seasons),
-        sha256=hashlib.sha256(raw).hexdigest(),
+        # of the file with LF line endings, so that a Windows checkout gives the same hash
+        sha256=hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(),
     )

@@ -30,11 +30,15 @@ from .data import (
     parse_file_name,
     price_families,
     read_text,
+    result_mismatches,
     stale_line,
 )
+from .margin import overround
 from .plan import Plan
 
 MOSTLY_PRICED = 0.98  # below this share of priced matches, a season in the window gets a note
+WIDEST_MARGIN = 0.20  # one bookmaker's three prices imply between 100% and 120% in all
+EXCHANGE_SHORTFALL = 0.02  # an exchange's can dip this far under 100%, as they move on their own
 
 
 @dataclass
@@ -97,6 +101,20 @@ def _shape(matches: list[Match]) -> tuple[int, bool]:
     return n, ok
 
 
+def _odd_prices(matches: list[Match]) -> list[str]:
+    """Sets of prices that no one source would put up, so that one of them may be mistyped."""
+    out = []
+    for m in matches:
+        for odds in (m.odds, m.earlier):
+            if not odds:
+                continue
+            lowest = -EXCHANGE_SHORTFALL if "Exchange" in odds.source else -1e-9
+            if not lowest <= float(overround(odds.as_tuple())) <= WIDEST_MARGIN:
+                prices = ", ".join(f"{x:g}" for x in odds.as_tuple())
+                out.append(f"{m.date} {m.home} v {m.away}, {prices} ({odds.source})")
+    return out
+
+
 def check_file(
     path: Path,
     *,
@@ -154,6 +172,15 @@ def check_file(
     if report.skipped:
         why = ", ".join(f"{n} {reason}" for reason, n in report.skipped.items())
         out.notes.append(f"rows left out: {why}")
+    odd = _odd_prices(matches)
+    if odd:
+        out.notes.append(
+            f"{len(odd)} set(s) of prices imply less than 100% or more than "
+            f"{1 + WIDEST_MARGIN:.0%} in all, so one may be wrong: {odd[0]}"
+        )
+    wrong = result_mismatches(text)
+    if wrong:
+        out.notes.append(f"{len(wrong)} result letter(s) disagree with the score: {wrong[0]}")
     if out.kept and not out.complete:
         expected = out.teams * (out.teams - 1)
         out.notes.append(

@@ -7,9 +7,11 @@ on your own computer (the `data/` folder is ignored by git).
 
 What is read: the date, the two teams, the full-time goals, and the three-way decimal odds. The
 market used for scoring is a genuine closing price from one named source: Pinnacle closing
-(`PSCH`, `PSCD`, `PSCA`), the market average closing price (`AvgCH` ...) or Bet365 closing
-(`B365CH` ...). The default is Pinnacle only, so a run never quietly mixes sources row by row;
-`best` takes the first of the three that a row has, and says so in the report. Older files have
+(`PSCH`, `PSCD`, `PSCA`), the market average closing price (`AvgCH` ...), Bet365 closing
+(`B365CH` ...) or Betfair Exchange closing (`BFECH` ...), whose prices are before the exchange's
+commission. The default is Pinnacle only, so a run never quietly mixes sources row by row;
+`best` takes the first of the three bookmaker sources that a row has, and says so in the report.
+It does not read the exchange. Older files have
 only prices taken days before the match. Those are not closing prices, so they are used only when
 asked for, and each price records which column it came from. A match without a usable price is
 still kept, because models may learn from its result.
@@ -41,14 +43,17 @@ CLOSING_SOURCES = (
     ("PSC", "Pinnacle closing"),
     ("AvgC", "market average closing"),
     ("B365C", "Bet365 closing"),
+    ("BFEC", "Betfair Exchange closing"),
 )
 EARLIER_SOURCES = (
     ("PS", "Pinnacle, taken before closing"),
     ("Avg", "market average, taken before closing"),
     ("B365", "Bet365, taken before closing"),
+    ("BFE", "Betfair Exchange, taken before closing"),
 )
-PRICE_SOURCES = ("pinnacle", "average", "bet365", "best")
-_FAMILY = {"pinnacle": 0, "average": 1, "bet365": 2}
+PRICE_SOURCES = ("pinnacle", "average", "bet365", "exchange", "best")
+_FAMILY = {"pinnacle": 0, "average": 1, "bet365": 2, "exchange": 3}
+_BEST = ("pinnacle", "average", "bet365")  # what `best` reads, in the order it tries them
 
 # football-data.co.uk says that since this day Pinnacle's public feed has been out of date relative
 # to other bookmakers, for the prices before the close and the closing prices alike, and that
@@ -189,9 +194,9 @@ def _price(row: dict, prefix: str, label: str, closing: bool) -> Odds | None:
 
 
 def price_families(price_source: str) -> list[int]:
-    """Which of the three bookmakers a price source reads, as positions in the source tables."""
+    """Which price sources a choice reads, as positions in the source tables."""
     if price_source == "best":
-        return list(_FAMILY.values())
+        return [_FAMILY[name] for name in _BEST]
     if price_source not in _FAMILY:
         raise ValueError(
             f"unknown price source '{price_source}'. Choose from {', '.join(PRICE_SOURCES)}."
@@ -246,10 +251,32 @@ def _goals(row: dict, *names: str) -> int | None:
         if text:
             try:
                 value = int(float(text))
-            except ValueError:
+            except (ValueError, OverflowError):  # "inf" reads as a number that has no integer
                 return None
             return value if value >= 0 else None
     return None
+
+
+def _rows(text: str) -> csv.DictReader:
+    """The rows of a file by column name, with any space around a name taken off."""
+    reader = csv.DictReader(io.StringIO(text))
+    reader.fieldnames = [name.strip() for name in reader.fieldnames or []]
+    return reader
+
+
+def result_mismatches(text: str) -> list[str]:
+    """Rows whose result letter (FTR) says something other than their own score does."""
+    out = []
+    for row in _rows(text):
+        said = (row.get("FTR") or "").strip().upper()
+        home, away = _goals(row, "FTHG", "HG"), _goals(row, "FTAG", "AG")
+        if said not in ("H", "D", "A") or home is None or away is None:
+            continue
+        if said != ("H" if home > away else "A" if away > home else "D"):
+            teams = f"{(row.get('HomeTeam') or '').strip()} v {(row.get('AwayTeam') or '').strip()}"
+            day = (row.get("Date") or "").strip()
+            out.append(f"{day} {teams}, {home}-{away} marked {said}")
+    return out
 
 
 def parse_csv(
@@ -264,7 +291,7 @@ def parse_csv(
     price_families(price_source)  # refuse an unknown source before reading anything
     report = LoadReport(files=1)
     matches: list[Match] = []
-    for row in csv.DictReader(io.StringIO(text)):
+    for row in _rows(text):
         if not any((value or "").strip() for value in row.values() if isinstance(value, str)):
             continue  # the blank rows these files end with
         report.rows += 1

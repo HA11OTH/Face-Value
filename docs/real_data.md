@@ -49,6 +49,8 @@ Download the 36 files for `D1`, `SP1`, `I1` and `F1` and run the same command. E
 - `F1_1920.csv` is not a full season, because Ligue 1 was ended early that year.
 - A few matches have no usable price. The run counts them and the report shows how many.
 
+Two other notes are worth a look. One says a set of prices implies less than 100% or more than 120% in all, which means one of them may be wrong. The other says a result letter disagrees with the score. Neither stops a run. Do not correct a file by hand: keep what the note says, and mention it with the result.
+
 A `PROBLEM` line is not fine, and a run refuses until it is fixed.
 
 Do not run `face-value run` on part of the files. The plan fixes one scored run over all forty five, so that there is one result to read, and a run with the plan refuses anything else. Scoring part of the data first and then the whole would be two looks at a result, with a chance to change something in between.

@@ -30,3 +30,22 @@ jobs:
         run: uv run --frozen ruff format --check .
       - name: Test
         run: uv run --frozen pytest
+
+  # The files are downloaded and the one scored run is made on a laptop, which may run Windows.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install uv
+        run: python -m pip install uv
+      - name: Install the locked dependencies
+        run: uv sync --frozen --python 3.13
+      - name: Test
+        run: uv run --frozen pytest
+      - name: Make some match files up
+        run: uv run --frozen python -c "import pathlib; from face_value.simulate import SimConfig, simulate_league; from tests.conftest import season_files; p = pathlib.Path('data/raw'); p.mkdir(parents=True); season_files(p, simulate_league(seed=1, config=SimConfig(teams=10, seasons=4)))"
+      - name: Check them with the command as the guide writes it
+        run: uv run --frozen face-value check --warmup 90 data/raw/*.csv

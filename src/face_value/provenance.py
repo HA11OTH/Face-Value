@@ -75,7 +75,7 @@ def plan_reference(plan: Plan) -> dict:
     """Which plan, which bytes of it, and the commit that last changed it (None if untracked)."""
     folder = plan.path.resolve().parent
     commit = _git("log", "-1", "--format=%H", "--", plan.path.name, cwd=folder)
-    return {"path": str(plan.path), "sha256": plan.sha256, "commit": commit or None}
+    return {"path": plan.path.as_posix(), "sha256": plan.sha256, "commit": commit or None}
 
 
 def file_records(files: list[Path], load: LoadReport) -> list[dict]:
@@ -165,5 +165,6 @@ def run_record(
 
 def write_run_json(folder: Path, record: dict) -> Path:
     path = folder / "run.json"
-    path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    text = json.dumps(record, indent=2, sort_keys=True) + "\n"
+    path.write_text(text, encoding="utf-8", newline="\n")
     return path

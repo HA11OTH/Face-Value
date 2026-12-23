@@ -1,0 +1,4 @@
+# Text is checked out with LF line endings on every system, so that the hash a run records
+# for a plan or a report is the same on Windows as anywhere else.
+* text=auto eol=lf
+*.png binary

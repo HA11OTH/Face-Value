@@ -176,7 +176,7 @@ uv run face-value simulate     # rebuilds docs/, about five minutes, needs no da
 
 ### Run it on real match files
 
-The match files are in the layout used by football-data.co.uk: date, teams, full time goals, and bookmakers' prices. Name each file for its division and season, like `E0_1920.csv` for the 2019/20 Premier League, and put them in `data/raw/`. The name is how the program knows what a file should hold. A file needs closing prices, which are `PSCH PSCD PSCA` (Pinnacle), `AvgCH AvgCD AvgCA` (market average) or `B365CH B365CD B365CA` (Bet365). The benchmark is one of them, Pinnacle unless you say otherwise, and a run never mixes them row by row. The earlier columns of the same bookmaker (`PSH PSD PSA`) are used only for closing line value. Check a file's header before using it. [docs/real_data.md](docs/real_data.md) says which files to download for the first real run.
+The match files are in the layout used by football-data.co.uk: date, teams, full time goals, and bookmakers' prices. Name each file for its division and season, like `E0_1920.csv` for the 2019/20 Premier League, and put them in `data/raw/`. The name is how the program knows what a file should hold. A file needs closing prices, which are `PSCH PSCD PSCA` (Pinnacle), `AvgCH AvgCD AvgCA` (market average), `B365CH B365CD B365CA` (Bet365) or `BFECH BFECD BFECA` (Betfair Exchange, where a file has them). The benchmark is one of them, Pinnacle unless you say otherwise, and a run never mixes them row by row. The earlier columns of the same bookmaker (`PSH PSD PSA`) are used only for closing line value. Check a file's header before using it. [docs/real_data.md](docs/real_data.md) says which files to download for the first real run.
 
 Look at the files before scoring anything:
 
@@ -184,7 +184,7 @@ Look at the files before scoring anything:
 uv run face-value check data/raw/*.csv
 ```
 
-It scores nothing. For each file it says the division and season from the name, the rows read and kept, the dates, the number of teams, whether the season is complete (twenty teams must give 380 matches), and whether closing and earlier prices are there. It reports a problem, and a run will refuse to go on, if a file's rows are for another division than its name says, if its dates are not in the season its name says, if a match is listed twice, or if no row has a closing price. A season that was cut short is only a note.
+It scores nothing. For each file it says the division and season from the name, the rows read and kept, the dates, the number of teams, whether the season is complete (twenty teams must give 380 matches), and whether closing and earlier prices are there. It reports a problem, and a run will refuse to go on, if a file's rows are for another division than its name says, if its dates are not in the season its name says, if a match is listed twice, or if no row has a closing price. A season that was cut short is only a note, and so are prices that imply less than 100% or more than 120% in all, or a result letter that disagrees with the score.
 
 Then run:
 
@@ -197,7 +197,7 @@ It prints one sentence per model, for example "poisson is worse than the closing
 | option | default | what it does |
 | :--- | :--- | :--- |
 | `--margin` | `shin` | how the margin is taken out: `shin`, `power`, `proportional` |
-| `--price-source` | `pinnacle` | whose closing price is the benchmark: `pinnacle`, `average`, `bet365`, or `best`, which takes the first of the three that a row has and so can mix |
+| `--price-source` | `pinnacle` | whose closing price is the benchmark: `pinnacle`, `average`, `bet365`, `exchange` (Betfair Exchange, before commission), or `best`, which takes the first of `pinnacle`, `average` and `bet365` that a row has and so can mix |
 | `--models` | `base,elo,poisson` | which models to compare |
 | `--warmup` | `760` | earlier matches of the same league a match needs behind it to be scored |
 | `--refit-days` | `14` | days between model refits |

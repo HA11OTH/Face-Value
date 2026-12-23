@@ -2,6 +2,7 @@
 
 import datetime as dt
 import hashlib
+from dataclasses import replace
 
 import pytest
 
@@ -36,7 +37,7 @@ LATE = (
 
 def write(tmp_path, text=GOOD):
     path = tmp_path / "plan.toml"
-    path.write_text(text)
+    path.write_text(text, newline="\n")
     return path
 
 
@@ -142,3 +143,9 @@ def test_a_plan_built_by_hand_with_a_season_that_makes_no_file_name_is_refused(t
     )
     with pytest.raises(PlanError, match="'E0_19' is not a division and season"):
         plan.expected()
+
+
+def test_a_plan_checked_out_with_windows_line_endings_has_the_same_hash(tmp_path):
+    windows = tmp_path / "windows.toml"
+    windows.write_bytes(GOOD.replace("\n", "\r\n").encode("utf-8"))
+    assert load_plan(windows) == replace(load_plan(write(tmp_path)), path=windows)

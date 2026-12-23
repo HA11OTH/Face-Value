@@ -251,7 +251,8 @@ def test_a_plan_run_takes_every_setting_from_the_plan_and_needs_exactly_its_file
         .replace("refit_days = 14", "refit_days = 28")
         .replace("2026-06-30", "2022-06-30")
         .replace('leagues = ["E0", "d1"]', 'leagues = ["E0", "D1"]')
-        .replace('seasons = ["1920", "2021"]', 'seasons = ["1819", "1920", "2021", "2122"]')
+        .replace('seasons = ["1920", "2021"]', 'seasons = ["1819", "1920", "2021", "2122"]'),
+        newline="\n",
     )
     out = tmp_path / "out"
     wanted = [str(p) for p in files]
@@ -272,7 +273,9 @@ def test_a_plan_run_takes_every_setting_from_the_plan_and_needs_exactly_its_file
     report = (out / "report.md").read_text()
     assert "Analysis plan: " in report and "## By season" in report and "## By league" in report
     assert "not committed, so no commit is recorded" in report  # tmp_path is not a repository
-    assert f"--plan {plan}" in report
+    assert f"--plan {plan.as_posix()}" in report
+    for name in ("report.md", "run.json"):  # the same bytes on every system
+        assert b"\r" not in (out / name).read_bytes()
     assert "| D1 |" in report and "| E0 |" in report
 
 
@@ -375,3 +378,23 @@ def test_a_plan_run_refuses_stale_pinnacle_prices_and_writes_nothing(tmp_path, l
     assert not out.exists()
     checked = runner.invoke(app, ["check", *map(str, late_files), "--plan", str(plan)])
     assert checked.exit_code == 2 and "PROBLEM" in checked.output
+
+
+def test_the_exchange_can_be_the_benchmark(tmp_path, small_league):
+    path = tmp_path / "exchange.csv"
+    path.write_text(football_data_csv(small_league, columns=("BFECH", "BFECD", "BFECA")))
+    refused = runner.invoke(app, ["run", str(path), "--out", str(tmp_path / "a")])
+    assert refused.exit_code == 2 and "pinnacle source" in refused.output
+    checked = runner.invoke(app, ["check", str(path), "--price-source", "exchange"])
+    assert checked.exit_code == 0, checked.output
+    ran = runner.invoke(
+        app, ["run", str(path), "--out", str(tmp_path / "b"), "--price-source", "exchange", *FAST]
+    )
+    assert ran.exit_code == 0, ran.output
+    assert "Betfair Exchange closing" in (tmp_path / "b" / "report.md").read_text()
+
+
+def test_a_file_without_exchange_prices_says_which_columns_the_exchange_needs(tmp_path, csv_path):
+    args = ["run", str(csv_path), "--out", str(tmp_path / "o"), "--price-source", "exchange"]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2 and "BFECH, BFECD and BFECA" in result.output

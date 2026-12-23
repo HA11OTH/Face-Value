@@ -10,7 +10,7 @@ from face_value.backtest import LeakError
 from face_value.cli import app
 
 from .conftest import football_data_csv, two_division_files
-from .test_plan import GOOD
+from .test_plan import GOOD, LATE
 
 runner = CliRunner()
 FAST = ["--warmup", "180", "--bootstrap", "120", "--refit-days", "28"]
@@ -320,3 +320,36 @@ def test_a_file_with_earlier_prices_gives_closing_line_value_in_the_report_and_t
     assert runner.invoke(app, ["run", str(csv_path), "--out", str(bare), *FAST]).exit_code == 0
     assert "## Closing line value" not in (bare / "report.md").read_text()
     assert json.loads((bare / "run.json").read_text())["scored"]["earlier_price"] == 0
+
+
+def test_a_run_on_matches_with_stale_pinnacle_prices_warns_in_the_terminal_and_in_the_report(
+    tmp_path, late_files
+):
+    out = tmp_path / "out"
+    small = ["--warmup", "10", "--bootstrap", "120", "--refit-days", "28"]
+    result = runner.invoke(app, ["run", *map(str, late_files), "--out", str(out), *small])
+    assert result.exit_code == 0, result.output
+    sentence = "matches to be scored have a Pinnacle price dated 2025-07-23 or later"
+    assert f"warning: 80 {sentence}" in result.output
+    assert f"- Warning: 80 {sentence}" in (out / "report.md").read_text()
+
+
+def test_a_run_before_the_feed_went_stale_has_no_warning(tmp_path, csv_path):
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["run", str(csv_path), "--out", str(out), *FAST])
+    assert result.exit_code == 0, result.output
+    assert "warning" not in result.output and "Warning" not in (out / "report.md").read_text()
+
+
+def test_a_plan_run_refuses_stale_pinnacle_prices_and_writes_nothing(tmp_path, late_files):
+    plan = tmp_path / "late_plan.toml"
+    plan.write_text(LATE)
+    out = tmp_path / "out"
+    result = runner.invoke(
+        app, ["run", *map(str, late_files), "--plan", str(plan), "--out", str(out)]
+    )
+    assert result.exit_code == 2
+    assert "have a Pinnacle price dated 2025-07-23 or later" in result.output
+    assert not out.exists()
+    checked = runner.invoke(app, ["check", *map(str, late_files), "--plan", str(plan)])
+    assert checked.exit_code == 2 and "PROBLEM" in checked.output

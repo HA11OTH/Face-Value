@@ -8,16 +8,30 @@ from face_value.analysis import analyse
 from face_value.backtest import season_from_date, walk_forward
 from face_value.data import LoadReport
 from face_value.models import default_models
-from face_value.report import controls_report, percent, plain, run_report, signed, table
+from face_value.report import (
+    controls_report,
+    percent,
+    plain,
+    real_size_report,
+    run_report,
+    signed,
+    table,
+    thousandths,
+)
 from face_value.scoring import BEATS, NEITHER, WORSE, Comparison, brier
 from face_value.simulate import (
     DEMOS,
+    REAL_LEAGUE_TEAMS,
+    REAL_SEASONS,
     SCENARIOS,
+    PoolReplicate,
     SimConfig,
+    pool_matches,
     run_controls,
     run_demo,
     run_power_curve,
     simulate_league,
+    summarise_pool,
 )
 
 from .conftest import market_with_earlier_prices
@@ -156,6 +170,15 @@ def test_a_verdict_that_differs_between_the_two_scores_says_which_went_which_way
     assert mixed.verdict("elo") == (
         "elo is mixed against the closing line: Brier score beats it, log loss is not different"
     )
+
+
+def test_the_report_warns_when_scored_matches_have_stale_pinnacle_prices(analysis):
+    quiet = run_report(analysis, load=LoadReport(files=2, rows=100, kept=97, priced=90))
+    assert "Warning" not in quiet
+    load = LoadReport(files=2, rows=100, kept=97, priced=90, stale=12)
+    text = run_report(analysis, load=load)
+    sentence = "12 matches to be scored have a Pinnacle price dated 2025-07-23 or later."
+    assert f"- Warning: {sentence}" in text and "not a closing line" in text
 
 
 def test_the_report_names_the_rows_that_were_left_out(analysis):
@@ -356,3 +379,90 @@ def test_the_plan_line_names_the_commit_that_last_changed_the_plan_when_there_is
     plan["commit"] = None
     text = run_report(two_leagues, load=LoadReport(files=2), plan=plan)
     assert "not committed, so no commit is recorded." in text
+
+
+def _sets(*groups):
+    """Records of simulated sets, from (how many, verdicts, differences) groups."""
+    return [
+        PoolReplicate(verdicts, differences, 0.003)
+        for how_many, verdicts, differences in groups
+        for _ in range(how_many)
+    ]
+
+
+def _real_size_text(teams=REAL_LEAGUE_TEAMS, seasons=REAL_SEASONS, planned=True):
+    equal = summarise_pool(
+        0.10,
+        0.10,
+        _sets(
+            (1, (BEATS, BEATS), (-0.004, -0.008)),
+            (1, (WORSE, WORSE), (0.004, 0.008)),
+            (1, (BEATS, NEITHER), (-0.002, 0.0)),
+            (7, (NEITHER, NEITHER), (0.0, 0.0)),
+        ),
+        matches=pool_matches(),
+    )
+    flat = _sets((4, (NEITHER, NEITHER), (0.001, 0.002)))
+    clear = _sets((3, (BEATS, BEATS), (-0.010, -0.015)), (1, (BEATS, NEITHER), (-0.006, -0.002)))
+    clear = [dataclasses.replace(r, half_width=0.004) for r in clear]
+    flat = [dataclasses.replace(r, half_width=0.004) for r in flat]
+    power = [
+        summarise_pool(0.25, 0.25, flat, pool_matches()),
+        summarise_pool(0.0, 0.25, clear, pool_matches()),
+    ]
+    settings = {"teams": teams, "seasons": seasons, "draws": 10_000, "planned": planned}
+    return real_size_report(equal, power, settings)
+
+
+def test_a_difference_in_score_is_shown_in_thousandths_with_no_sign_on_nothing():
+    assert thousandths(0.0094) == "+9.40" and thousandths(-0.0021) == "-2.10"
+    assert thousandths(0.0000003) == "0.00" and thousandths(-0.0000003) == "0.00"
+    assert thousandths(0.01175, 1) == "+11.8" and thousandths(float("nan")) == "n/a"
+
+
+def test_the_real_size_report_counts_each_score_and_the_rule_across_both():
+    text = _real_size_text()
+    assert "| score | says beats | says no difference | says worse | says mixed |" in text
+    assert "| Brier score | 20.0% | 70.0% | 10.0% | n/a |" in text
+    assert "| Log loss | 10.0% | 80.0% | 10.0% | n/a |" in text
+    assert "| Both scores, the rule that decides | 10.0% | 70.0% | 10.0% | 10.0% |" in text
+    assert "It called a difference in 2 of 10 sets (20.0%, 95% range 5.7% to 51.0%)" in text
+    assert "beats the line, which is the call that would claim an edge, in 1 (10.0%" in text
+    assert "95% range 1.8% to 40.4%)" in text
+    assert "The first check runs 10 sets and the second 4." in text
+
+
+def test_the_real_size_report_gives_the_lead_and_how_often_it_was_found():
+    text = _real_size_text()
+    assert "| forecaster noise | Brier lead | log loss lead |" in text
+    assert "| 0.250 | -1.00 | -2.00 | 0% | 0% | 0% | 0% |" in text
+    assert "| 0.000 | +9.00 | +11.75 | 100% | 75% | 75% | 25% |" in text
+    assert "In the last row the forecaster is off by 0.000, which is a Brier lead of +9.0" in text
+    assert "The rule finds it in 75% of sets." in text
+    assert "In these sets half the width of the Brier interval averaged 4.0 thousandths" in text
+    assert "averaged 3.0 thousandths here" in text
+
+
+def test_the_real_size_report_describes_a_set_in_plain_words():
+    full = _real_size_text()
+    assert (
+        f"A set is 5 leagues played over the same {REAL_SEASONS} seasons: "
+        "3 leagues of 20 teams and 2 of 18, "
+    ) in full
+    assert f"{pool_matches():,} matches in all, the size of the planned first run. " in full
+    other = _real_size_text(planned=False)
+    assert "the size of the planned first run" not in other
+    assert "matches in all. Team strengths drift" in other
+    assert "1 league of 4 teams" in _real_size_text(teams=(4,), seasons=1)
+    assert "over the same 1 season: 1 league of 4 teams," in _real_size_text(teams=(4,), seasons=1)
+    assert "1 league of 20 teams, 1 of 18 and 1 of 16," in _real_size_text(teams=(20, 18, 16))
+    assert "2 leagues of 20 teams, " in _real_size_text(teams=(20, 20))
+
+
+def test_the_real_size_report_says_what_the_sets_cannot_show_and_has_no_dashes():
+    text = _real_size_text()
+    assert "keeps rating it wrongly for weeks" in text
+    assert "the real run could do worse" in text
+    assert "no difference means that and not that there is none" in text
+    for dash in DASHES:
+        assert dash not in text

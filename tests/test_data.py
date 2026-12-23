@@ -8,12 +8,15 @@ from face_value.data import (
     AWAY,
     DRAW,
     HOME,
+    PINNACLE_STALE_FROM,
+    LoadReport,
     Match,
     load_csv,
     load_many,
     parse_csv,
     parse_date,
     parse_file_name,
+    stale_line,
 )
 
 HEADER = (
@@ -152,6 +155,28 @@ def test_a_file_with_a_byte_order_mark_or_old_encoding_is_read(tmp_path):
     assert any("Dunm\xe9re" in (m.home, m.away) for m in load_csv(old)[0])
 
 
+def test_a_file_with_every_usual_quirk_at_once_reads_the_same_as_a_clean_one(tmp_path):
+    # a byte order mark, Windows line ends, two digit years, a trailing comma on every line and
+    # blank rows at the end: what a file saved on another system can look like
+    quirky = [HEADER + ",", *(row + ",," for row in ROWS), "," * 21, "," * 21]
+    text = "\r\n".join(quirky).replace("/2023,", "/23,") + "\r\n"
+    (tmp_path / "messy").mkdir()
+    (tmp_path / "clean").mkdir()
+    messy = tmp_path / "messy" / "E0_2324.csv"
+    messy.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+    clean = tmp_path / "clean" / "E0_2324.csv"
+    clean.write_text(TEXT)
+    messy_matches, messy_report = load_csv(messy)
+    clean_matches, clean_report = load_csv(clean)
+    assert messy_matches == clean_matches and len(clean_matches) == 5
+    assert (messy_report.rows, messy_report.kept, messy_report.priced) == (
+        clean_report.rows,
+        clean_report.kept,
+        clean_report.priced,
+    )
+    assert messy_report.skipped == clean_report.skipped
+
+
 def test_old_column_names_for_the_score_are_understood():
     text = "Div,Date,HomeTeam,AwayTeam,HG,AG,Res\nE0,14/08/93,Aldermoor,Dunmere,3,1,H\n"
     (match,), _ = parse_csv(text)
@@ -287,3 +312,21 @@ def test_the_same_teams_in_different_leagues_or_on_different_days_are_not_duplic
     two.write_text("Div,Date,HomeTeam,AwayTeam,FTHG,FTAG\nSC0,12/08/2023,A,B,1,0\n")
     _, report = load_many([one, two])
     assert report.duplicated == 0
+
+
+def test_the_day_pinnacle_prices_went_stale_is_the_day_the_site_gives():
+    assert dt.date(2025, 7, 23) == PINNACLE_STALE_FROM
+
+
+def test_the_warning_about_stale_prices_names_the_count_the_day_and_the_site():
+    line = stale_line(1234)
+    assert "1,234 matches to be scored have a Pinnacle price dated 2025-07-23 or later" in line
+    assert "football-data.co.uk says Pinnacle's prices are out of date" in line
+    assert "not a closing line" in line
+
+
+def test_a_load_report_prints_the_warning_only_when_there_are_stale_prices():
+    quiet = LoadReport(files=1, rows=10, kept=10, priced=10)
+    assert not any("warning" in line for line in quiet.lines())
+    loud = LoadReport(files=1, rows=10, kept=10, priced=10, stale=3)
+    assert loud.lines()[-1] == "warning: " + stale_line(3)

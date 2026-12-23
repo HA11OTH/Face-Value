@@ -19,7 +19,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .backtest import LeagueRun, plan_runs
+from .backtest import LeagueRun, plan_runs, stale_pinnacle
 from .data import (
     CLOSING_SOURCES,
     EARLIER_SOURCES,
@@ -30,6 +30,7 @@ from .data import (
     parse_file_name,
     price_families,
     read_text,
+    stale_line,
 )
 from .plan import Plan
 
@@ -214,6 +215,10 @@ def check_files(
     runs = plan_runs(merged, warmup=warmup, score_from=score_from, score_to=score_to)
     if ordered and not load.priced:
         problems.append(f"no row in these files has a closing price from the {price_source} source")
+    stale = stale_pinnacle(merged, warmup=warmup, score_from=score_from, score_to=score_to)
+    if stale:
+        line = stale_line(stale) + " End the window before that day, or use another price source."
+        (problems if plan else notes).append(line)
     wanted = set(plan.leagues) if plan else set()
     for run in runs:
         if run.scored == 0 and run.matches and (run.league in wanted or not plan):

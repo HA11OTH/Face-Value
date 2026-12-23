@@ -20,6 +20,7 @@ from .scoring import (
     compare_all,
     market_by_method,
     mean_scores,
+    overall,
 )
 
 MARKET = "closing line"
@@ -63,12 +64,12 @@ class Analysis:
     def verdict(self, model: str) -> str:
         """One plain sentence on whether a model beats the closing line."""
         said = {metric: self.comparison(model, metric).verdict for metric in HEADLINE}
-        first, second = said.values()
-        if first == second == BEATS:
+        kind = overall(said.values())
+        if kind == BEATS:
             return f"{model} beats the closing line on Brier score and on log loss"
-        if first == second == WORSE:
+        if kind == WORSE:
             return f"{model} is worse than the closing line on Brier score and on log loss"
-        if first == second == NEITHER:
+        if kind == NEITHER:
             return f"{model} cannot be told apart from the closing line on Brier score or log loss"
         words = {BEATS: "beats it", WORSE: "is worse", NEITHER: "is not different"}
         return (

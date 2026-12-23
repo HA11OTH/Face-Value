@@ -31,7 +31,7 @@ from itertools import pairwise
 
 import numpy as np
 
-from .data import Match
+from .data import CLOSING_SOURCES, EARLIER_SOURCES, PINNACLE_STALE_FROM, Match
 from .margin import METHODS, remove_margin
 from .models import Model
 
@@ -204,6 +204,33 @@ def _select(
         and (score_to is None or m.date <= score_to)
     ]
     return inside, [i for i in inside if matches[i].odds is not None]
+
+
+def stale_pinnacle(
+    matches: Sequence[Match],
+    *,
+    warmup: int = 760,
+    score_from: dt.date | None = None,
+    score_to: dt.date | None = None,
+) -> int:
+    """How many matches a run would score against a Pinnacle price from after its feed went stale.
+
+    Only a price that came from Pinnacle counts, so a `best` run that took another source for a
+    row is not caught on that row. `matches` are in date order.
+    """
+    pinnacle = {CLOSING_SOURCES[0][1], EARLIER_SOURCES[0][1]}
+    groups: dict[str, list[Match]] = {}
+    for m in matches:
+        groups.setdefault(m.league, []).append(m)
+    total = 0
+    for group in groups.values():
+        _, scored = _select(group, warmup, score_from, score_to)
+        total += sum(
+            1
+            for i in scored
+            if group[i].odds.source in pinnacle and group[i].date >= PINNACLE_STALE_FROM
+        )
+    return total
 
 
 def plan_runs(

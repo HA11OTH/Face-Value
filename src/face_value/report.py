@@ -8,9 +8,9 @@ from collections.abc import Iterable, Sequence
 from .analysis import MARKET, Analysis
 from .calibration import Reliability, wilson
 from .clv import MIN_MOVE, MIN_VALUE, Clv
-from .data import LoadReport
+from .data import LoadReport, stale_line
 from .edges import bet_rows
-from .scoring import BEATS, HEADLINE, METRICS, NEITHER, WORSE
+from .scoring import BEATS, HEADLINE, METRICS, MIXED, NEITHER, WORSE
 
 METRIC_TITLES = {"brier": "Brier score", "log loss": "Log loss", "rps": "Ranked probability score"}
 
@@ -74,6 +74,8 @@ def _data_section(
         if load.skipped:
             why = "; ".join(f"{n:,} {reason}" for reason, n in load.skipped.most_common())
             lines.append(f"- Rows left out: {why}")
+        if load.stale:
+            lines.append(f"- Warning: {stale_line(load.stale)}")
     warm = (
         "each league after its own warm up of earlier matches, in the table below"
         if many
@@ -420,6 +422,14 @@ def points(x: float, places: int = 2) -> str:
     if x != x:
         return "n/a"
     shown = f"{100.0 * x:+.{places}f}"
+    return f"{0:.{places}f}" if float(shown) == 0.0 else shown
+
+
+def thousandths(x: float, places: int = 2) -> str:
+    """A difference in score as thousandths. One too small to show has no sign."""
+    if x != x:
+        return "n/a"
+    shown = f"{1000.0 * x:+.{places}f}"
     return f"{0:.{places}f}" if float(shown) == 0.0 else shown
 
 
@@ -869,3 +879,152 @@ def controls_report(controls, power, demos: list, seeds: dict) -> str:
             "",
         ]
     return "\n".join(out).rstrip() + "\n"
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def _and(parts: list[str]) -> str:
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def real_size_report(equal, power: list, settings: dict) -> str:
+    """The report on the rule that decides, made at the size of the planned first real run.
+
+    `equal` is the PoolResult for a forecaster and a market that are equally far from the truth,
+    `power` is a list of them as the forecaster's error falls, and `settings` holds the sizes and
+    whether they are the size of the planned run.
+    """
+    teams, seasons, draws = settings["teams"], settings["seasons"], settings["draws"]
+    sets, power_sets = equal.replicates, power[0].replicates
+    leagues = len(teams)
+    planned = ", the size of the planned first run" if settings["planned"] else ""
+    sizes = sorted(Counter(teams).items(), reverse=True)
+    made_of = _and(
+        [
+            f"{_count(n, 'league')} of {size} teams" if i == 0 else f"{n} of {size}"
+            for i, (size, n) in enumerate(sizes)
+        ]
+    )
+    out = [
+        "# Face-Value: does the rule that decides say the right thing at the size of the real run?",
+        "",
+        "Every number here comes from simulated leagues, where the right answer is known because "
+        "it was set. They test the scorer at the size of the planned first real run. They say "
+        "nothing about any real league or market.",
+        "",
+        f"A set is {_count(leagues, 'league')} played over the same {_count(seasons, 'season')}: "
+        f"{made_of}, {equal.matches:,} matches in all{planned}. Team strengths drift, "
+        "goals are drawn from a Poisson model, and the market is the true probability with noise "
+        "in its logs, a 5% margin and odds rounded to two places. The forecaster is the true "
+        "probability with noise of its own. Each interval resamples whole calendar weeks across "
+        f"the leagues, with {draws:,} draws. The first check runs {sets} sets and the "
+        f"second {power_sets}.",
+        "",
+        "The rule is the one the report uses. A forecaster beats the closing line only when the "
+        "whole interval is below zero on both Brier score and log loss, and is worse only when "
+        "it is above zero on both. If the two scores disagree the answer is mixed.",
+        "",
+        "## How often does it call a difference when there is none?",
+        "",
+        f"The forecaster and the market are both off by {equal.market_noise:.2f}, so they are "
+        "equally good and the right answer is no difference.",
+        "",
+    ]
+    rows = []
+    for metric in HEADLINE:
+        rows.append(
+            [
+                METRIC_TITLES[metric],
+                *(percent(equal.share(v, metric), 1) for v in (BEATS, NEITHER, WORSE)),
+                "n/a",
+            ]
+        )
+    rows.append(
+        [
+            "Both scores, the rule that decides",
+            *(percent(equal.share(v), 1) for v in (BEATS, NEITHER, WORSE, MIXED)),
+        ]
+    )
+    low, high = wilson(equal.calls, sets)
+    edge_low, edge_high = wilson(equal.overall[BEATS], sets)
+    out += [
+        table(
+            ["score", "says beats", "says no difference", "says worse", "says mixed"],
+            rows,
+            left=1,
+        ),
+        "",
+        "A 95% interval on one score should be wrong in about 5% of sets, half in each "
+        "direction. The rule needs both scores to agree, so it should be wrong less often than "
+        f"that. It called a difference in {equal.calls} of {sets} sets "
+        f"({percent(equal.calls / sets, 1)}, 95% range {percent(low, 1)} to {percent(high, 1)}). "
+        f"It said the forecaster beats the line, which is the call that would claim an edge, in "
+        f"{equal.overall[BEATS]} ({percent(equal.overall[BEATS] / sets, 1)}, 95% range "
+        f"{percent(edge_low, 1)} to {percent(edge_high, 1)}). Half the width of the Brier "
+        f"interval averaged {1000.0 * equal.mean_half_width:.1f} thousandths here.",
+        "",
+        "## How big a gap can it find?",
+        "",
+    ]
+    first, last = power[0], power[-1]
+    small = 1000.0 * first.mean_half_width
+    out += [
+        f"The market is off by {first.market_noise:.2f} and the forecaster is off by less and "
+        "less. The first row has no advantage at all, so its share is a false alarm rate. A "
+        "lead is the forecaster's score below the market's, in thousandths, and a minus sign "
+        "is a deficit. In these sets half the width of the Brier interval averaged "
+        f"{small:.1f} thousandths, which is the size of gap a run of this size could see. A lead "
+        "well under that is mostly missed, and a lead well over it is mostly found. The real "
+        "run's own report states the figure for its sample.",
+        "",
+    ]
+    rows = [
+        [
+            f"{c.candidate_noise:.3f}",
+            thousandths(-c.mean_difference["brier"]),
+            thousandths(-c.mean_difference["log loss"]),
+            percent(c.share(BEATS, "brier"), 0),
+            percent(c.share(BEATS, "log loss"), 0),
+            percent(c.share(BEATS), 0),
+            percent(c.share(MIXED), 0),
+        ]
+        for c in power
+    ]
+    out += [
+        table(
+            [
+                "forecaster noise",
+                "Brier lead",
+                "log loss lead",
+                "Brier says beats",
+                "log loss says beats",
+                "rule says beats",
+                "rule says mixed",
+            ],
+            rows,
+            left=0,
+        ),
+        "",
+        f"In the last row the forecaster is off by {last.candidate_noise:.3f}, which is a Brier "
+        f"lead of {thousandths(-last.mean_difference['brier'], 1)} thousandths. The rule finds "
+        f"it in {percent(last.share(BEATS), 0)} of sets.",
+        "",
+        "## What this says about the real run",
+        "",
+        "These leagues are made up, and they are kinder than real ones in one way that matters. "
+        "The forecaster's error and the market's are fresh for every match. A real model that "
+        "rates a team wrongly keeps rating it wrongly for weeks, so its score differences are "
+        "linked from one week to the next, and an interval that resamples single weeks does not "
+        "allow for that. The false alarm rates here are what the scorer does when that link is "
+        "absent, and the real run could do worse. Nothing here says what any real model or "
+        "market would show.",
+        "",
+        "It does fix how to read the real result. A gap smaller than the interval's half width "
+        "could not be seen, so no difference means that and not that there is none. Needing both "
+        "scores to agree keeps the false alarm rate down and costs some power, which is the "
+        "mixed column.",
+        "",
+    ]
+    return "\n".join(out)

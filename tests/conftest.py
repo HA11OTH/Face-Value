@@ -85,6 +85,13 @@ def two_division_files(folder, columns=("PSCH", "PSCD", "PSCA"), earlier=None):
     return sorted(paths)
 
 
+@pytest.fixture
+def late_files(tmp_path):
+    """One season of E0 played after the day football-data.co.uk says Pinnacle's feed went stale."""
+    config = SimConfig(teams=10, seasons=1, market_noise=0.4, start=dt.date(2025, 8, 9))
+    return season_files(tmp_path, simulate_league(seed=5, config=config))
+
+
 def normalise(p):
     return p / p.sum(axis=1, keepdims=True)
 

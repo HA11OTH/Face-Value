@@ -5,11 +5,13 @@ from face_value import scoring
 from face_value.backtest import Backtest
 from face_value.scoring import (
     BEATS,
+    MIXED,
     NEITHER,
     WORSE,
     Comparison,
     WeekResampler,
     compare,
+    overall,
     verdict_for,
 )
 from face_value.simulate import SimConfig, backtest_of, noisy_forecast, simulate_league
@@ -60,6 +62,13 @@ def test_verdicts_follow_the_whole_interval_and_not_the_middle():
     assert verdict_for(0.001, 0.02) == WORSE
     assert verdict_for(-0.01, 0.01) == NEITHER
     assert verdict_for(-0.02, 0.0) == NEITHER
+
+
+def test_two_scores_give_one_verdict_only_when_they_agree():
+    for call in (BEATS, WORSE, NEITHER):
+        assert overall([call, call]) == call
+    for pair in ([BEATS, WORSE], [WORSE, BEATS], [BEATS, NEITHER], [NEITHER, WORSE]):
+        assert overall(pair) == MIXED, pair
 
 
 def test_the_resampler_interval_surrounds_the_mean_and_is_repeatable():

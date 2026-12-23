@@ -32,6 +32,13 @@ HEADLINE = ("brier", "log loss")  # the two proper scores that decide the verdic
 BEATS = "beats the closing line"
 WORSE = "worse than the closing line"
 NEITHER = "no detectable difference"
+MIXED = "mixed"
+
+
+def overall(verdicts) -> str:
+    """The verdict across the headline scores. A call is made only when every score makes it."""
+    said = set(verdicts)
+    return said.pop() if len(said) == 1 else MIXED
 
 
 def _one_hot(y: np.ndarray) -> np.ndarray:

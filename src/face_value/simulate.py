@@ -23,6 +23,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -34,7 +35,7 @@ from .data import Match, Odds
 from .edges import simulate_pnl
 from .margin import METHODS, remove_margin
 from .models import default_models
-from .scoring import BEATS, HEADLINE, NEITHER, WORSE, WeekResampler, compare
+from .scoring import BEATS, HEADLINE, NEITHER, WORSE, WeekResampler, compare, overall
 
 
 @dataclass(frozen=True)
@@ -285,6 +286,165 @@ def run_power_curve(
         for noise in noises
     ]
     return [run_control(step, leagues, seasons, draws, seed) for step in steps]
+
+
+REAL_LEAGUE_TEAMS = (20, 20, 20, 18, 18)  # about the sizes of the five leagues in the plan
+REAL_SEASONS = 6  # the seasons that are scored
+
+
+def simulate_pool(
+    seed: int,
+    market_noise: float,
+    teams: tuple[int, ...] = REAL_LEAGUE_TEAMS,
+    seasons: int = REAL_SEASONS,
+) -> SimLeague:
+    """Several leagues played over the same weeks, pooled in date order.
+
+    The real run scores its five leagues together and resamples whole calendar weeks across all
+    of them. The leagues made here start on the same day, so their matches share weeks in the
+    same way. Their strengths and results do not depend on each other. Each league's seed is
+    ten times the pool's seed plus its place, which keeps pools from sharing a league, so ten
+    leagues is the most a pool may hold.
+    """
+    if not 1 <= len(teams) <= 10:
+        raise ValueError("a pool holds from one to ten leagues")
+    parts = [
+        simulate_league(
+            seed * 10 + i, SimConfig(teams=size, seasons=seasons, market_noise=market_noise)
+        )
+        for i, size in enumerate(teams)
+    ]
+    matches = [m for part in parts for m in part.matches]
+    order = sorted(range(len(matches)), key=lambda k: matches[k].date)  # ties keep league order
+    return SimLeague(
+        matches=[matches[k] for k in order],
+        truth=np.concatenate([part.truth for part in parts])[order],
+        market=np.concatenate([part.market for part in parts])[order],
+        final_attack={},
+        final_defence={},
+    )
+
+
+@dataclass(frozen=True)
+class PoolReplicate:
+    """What one set of pooled leagues said about one forecaster."""
+
+    verdicts: tuple[str, ...]  # on each headline score
+    differences: tuple[float, ...]  # forecaster minus market on each, below zero is better
+    half_width: float  # half the width of the Brier interval: the smallest gap it could see
+
+
+def pool_replicate(
+    index: int,
+    market_noise: float,
+    candidate_noises: tuple[float, ...],
+    draws: int = 10_000,
+    seed: int = 0,
+    teams: tuple[int, ...] = REAL_LEAGUE_TEAMS,
+    seasons: int = REAL_SEASONS,
+) -> list[PoolReplicate]:
+    """One set of pooled leagues, scored against the market for each forecaster's noise.
+
+    The set is made once and every forecaster is judged on it with the same bootstrap draws, as
+    the real run judges every model. The result depends only on `index` and `seed`, so sets can
+    be made in any order, or on several processes, and still give the same numbers.
+    """
+    league = simulate_pool(seed * 100_000 + index, market_noise, teams, seasons)
+    rng = np.random.default_rng([seed, 11, index])
+    names = [f"forecaster {k}" for k in range(len(candidate_noises))]
+    forecasts = {
+        name: noisy_forecast(league.truth, noise, rng)
+        for name, noise in zip(names, candidate_noises, strict=True)
+    }
+    bt = backtest_of(league, forecasts, margin_method="proportional")
+    resampler = WeekResampler(bt.weeks(), draws=draws, seed=seed + index)
+    out = []
+    for name in names:
+        found = {metric: compare(bt, name, metric, resampler) for metric in HEADLINE}
+        brier = found["brier"]
+        out.append(
+            PoolReplicate(
+                verdicts=tuple(found[metric].verdict for metric in HEADLINE),
+                differences=tuple(found[metric].difference for metric in HEADLINE),
+                half_width=(brier.high - brier.low) / 2.0,
+            )
+        )
+    return out
+
+
+@dataclass(frozen=True)
+class PoolResult:
+    candidate_noise: float
+    market_noise: float
+    replicates: int
+    matches: int
+    verdicts: dict[str, Counter]  # score -> verdict -> replicates
+    overall: Counter  # the verdict across both scores -> replicates
+    mean_difference: dict[str, float]  # score -> forecaster minus market, over replicates
+    mean_half_width: float
+
+    def share(self, verdict: str, score: str | None = None) -> float:
+        """The share of replicates with this verdict on one score, or on both if none is named."""
+        counts = self.overall if score is None else self.verdicts[score]
+        return counts[verdict] / self.replicates
+
+    @property
+    def calls(self) -> int:
+        """Replicates in which the rule called a difference, in either direction."""
+        return self.overall[BEATS] + self.overall[WORSE]
+
+
+def pool_matches(teams: tuple[int, ...] = REAL_LEAGUE_TEAMS, seasons: int = REAL_SEASONS) -> int:
+    return sum(seasons * n * (n - 1) for n in teams)
+
+
+def is_planned_size(teams: Sequence[int], seasons: int) -> bool:
+    """Whether leagues of these sizes over this many seasons are the size of the planned run."""
+    return tuple(teams) == REAL_LEAGUE_TEAMS and seasons == REAL_SEASONS
+
+
+def summarise_pool(
+    candidate_noise: float,
+    market_noise: float,
+    records: list[PoolReplicate],
+    matches: int,
+) -> PoolResult:
+    verdicts = {
+        metric: Counter(r.verdicts[k] for r in records) for k, metric in enumerate(HEADLINE)
+    }
+    return PoolResult(
+        candidate_noise=candidate_noise,
+        market_noise=market_noise,
+        replicates=len(records),
+        matches=matches,
+        verdicts=verdicts,
+        overall=Counter(overall(r.verdicts) for r in records),
+        mean_difference={
+            metric: float(np.mean([r.differences[k] for r in records]))
+            for k, metric in enumerate(HEADLINE)
+        },
+        mean_half_width=float(np.mean([r.half_width for r in records])),
+    )
+
+
+def run_pool(
+    market_noise: float,
+    candidate_noises: tuple[float, ...],
+    replicates: int = 100,
+    draws: int = 10_000,
+    seed: int = 0,
+    teams: tuple[int, ...] = REAL_LEAGUE_TEAMS,
+    seasons: int = REAL_SEASONS,
+) -> list[PoolResult]:
+    """Many sets of pooled leagues, one result for each forecaster noise."""
+    records = [
+        pool_replicate(i, market_noise, candidate_noises, draws, seed, teams, seasons)
+        for i in range(replicates)
+    ]
+    return [
+        summarise_pool(noise, market_noise, [r[k] for r in records], pool_matches(teams, seasons))
+        for k, noise in enumerate(candidate_noises)
+    ]
 
 
 @dataclass(frozen=True)

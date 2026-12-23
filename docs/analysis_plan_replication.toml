@@ -1,0 +1,21 @@
+# The second plan, for criterion 5 of docs/analysis_plan.md. It runs the same models with the same
+# settings as the first plan on the two seasons that plan holds back, 2025/26 and 2026/27 together.
+# The benchmark is the market average closing price, because Pinnacle's prices from 23 July 2025
+# are not a closing line. The first nine seasons are history here: they teach the models and are
+# never scored. This file is committed before any file for 2025/26 or 2026/27 has been downloaded
+# and before any real result exists, so none of its choices can have been made with a result in
+# view. A test fails if it differs from the first plan in anything but the benchmark and the window.
+name = "replication, five leagues, 2025/26 and 2026/27"
+margin = "shin"
+price_source = "average"
+models = "base,elo,poisson"
+warmup = 760
+refit_days = 14
+edge_threshold = 0.05
+commission = 0.02
+bootstrap = 10000
+seed = 0
+score_from = 2025-08-01
+score_to = 2027-06-30
+leagues = ["E0", "D1", "SP1", "I1", "F1"]
+seasons = ["1617", "1718", "1819", "1920", "2021", "2122", "2223", "2324", "2425", "2526", "2627"]

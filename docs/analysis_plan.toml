@@ -1,7 +1,7 @@
 # The plan for the first real run of Face-Value. It is committed before any real result exists.
 # Every setting that could be tuned after seeing a result is fixed here. The reasoning, what is
 # expected and what would count as a real edge are in docs/analysis_plan.md.
-name = "first real run, five leagues, 2019/20 to 2025/26"
+name = "first real run, five leagues, 2019/20 to 2024/25"
 margin = "shin"
 price_source = "pinnacle"
 models = "base,elo,poisson"
@@ -12,6 +12,6 @@ commission = 0.02
 bootstrap = 10000
 seed = 0
 score_from = 2019-08-01
-score_to = 2026-06-30
+score_to = 2025-06-30
 leagues = ["E0", "D1", "SP1", "I1", "F1"]
-seasons = ["1617", "1718", "1819", "1920", "2021", "2122", "2223", "2324", "2425", "2526"]
+seasons = ["1617", "1718", "1819", "1920", "2021", "2122", "2223", "2324", "2425"]

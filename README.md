@@ -56,6 +56,37 @@ The other side of that is what it cannot see. Here the market is off by 0.25 and
 
 A forecaster that knows the truth is ahead by 11.4 thousandths of Brier score and is found in 87% of leagues. A lead of 4.2 thousandths is found in 17%. So in three seasons of one league a modest real edge is usually missed. That is why a verdict of no difference means that this run could not see one, and not that there is none. Every report states the smallest gap its own sample could have seen. Four times the matches halve the interval.
 
+### At the size of the first real run
+
+The leagues above are three seasons of one league. The first real run is five leagues over six seasons, a little over 10,000 matches, and the verdict on a model comes from a stricter rule: it beats the closing line only when the whole interval is below zero on both Brier score and log loss, and is worse only when the whole interval is above zero on both. If the two scores do not give the same answer, the result is mixed. I made 600 sets of five simulated leagues of that size with equal skill, and 300 more where the forecaster is closer to the truth by a known amount. The full results are in [docs/results_real_size.md](docs/results_real_size.md).
+
+<!-- from docs/results_real_size.md -->
+
+| score | says beats | says no difference | says worse | says mixed |
+| :--- | ---: | ---: | ---: | ---: |
+| Brier score | 2.5% | 95.3% | 2.2% | n/a |
+| Log loss | 2.8% | 94.7% | 2.5% | n/a |
+| Both scores, the rule that decides | 2.2% | 94.2% | 2.0% | 1.7% |
+
+With equal skill the rule called a difference in 25 of 600 sets (4.2%, 95% range 2.8% to 6.1%). It said the forecaster beats the line, which is the call that would claim an edge, in 13 (2.2%, 95% range 1.3% to 3.7%). Needing both scores to agree keeps the false alarm rate under the 5% that one score alone gives.
+
+How big a gap can it find? The market is off by 0.25 and the forecaster gets closer to the truth. A lead is the forecaster's Brier score below the market's, in thousandths:
+
+<!-- from docs/results_real_size.md -->
+
+| forecaster noise | Brier lead | log loss lead | Brier says beats | log loss says beats | rule says beats | rule says mixed |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.250 | +0.08 | +0.12 | 3% | 3% | 3% | 2% |
+| 0.230 | +1.77 | +2.85 | 18% | 20% | 17% | 3% |
+| 0.220 | +2.74 | +4.41 | 42% | 45% | 39% | 9% |
+| 0.210 | +3.49 | +5.61 | 61% | 62% | 58% | 8% |
+| 0.200 | +4.24 | +6.77 | 78% | 82% | 77% | 6% |
+| 0.150 | +7.59 | +12.11 | 100% | 100% | 100% | 0% |
+
+A lead of under two thousandths is mostly missed, one of about three and a half is found more often than not, and one of seven or more is found every time. So a real edge worth a few thousandths of Brier score would usually show, a smaller one would not, and no difference would still not mean that there is none.
+
+These leagues are kinder than real ones in one way that matters. The forecaster's error and the market's are new for every match. A real model that rates a team wrongly keeps doing so for weeks, and an interval that resamples whole weeks does not allow for that, so the false alarm rate on real files could be higher than the 4.2% here. Nothing here says what any real model or market would show.
+
 ### Profit
 
 The same forecaster backs its largest edge in every match, when it is above 5%, one unit at the closing odds, with 2% commission on winnings:

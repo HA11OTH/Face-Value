@@ -24,6 +24,15 @@ leagues = ["E0", "d1"]
 seasons = ["1920", "2021"]
 """
 
+# a plan that scores the one season of the `late_files` fixture, against Pinnacle's prices
+LATE = (
+    GOOD.replace('leagues = ["E0", "d1"]', 'leagues = ["E0"]')
+    .replace('seasons = ["1920", "2021"]', 'seasons = ["2526"]')
+    .replace("2019-08-01", "2025-08-01")
+    .replace("warmup = 760", "warmup = 10")
+    .replace("bootstrap = 10000", "bootstrap = 200")
+)
+
 
 def write(tmp_path, text=GOOD):
     path = tmp_path / "plan.toml"

@@ -50,6 +50,13 @@ EARLIER_SOURCES = (
 PRICE_SOURCES = ("pinnacle", "average", "bet365", "best")
 _FAMILY = {"pinnacle": 0, "average": 1, "bet365": 2}
 
+# football-data.co.uk says that since this day Pinnacle's public feed has been out of date relative
+# to other bookmakers, for the prices before the close and the closing prices alike, and that
+# those prices are left out of its market averages. A Pinnacle price from then on is not a
+# closing line, whatever its column is called. Other people's notes say the columns stop in
+# January 2026 and are absent for 2026/27.
+PINNACLE_STALE_FROM = dt.date(2025, 7, 23)
+
 
 @dataclass(frozen=True)
 class Odds:
@@ -101,6 +108,7 @@ class LoadReport:
     sources: Counter = field(default_factory=Counter)  # source label -> rows
     overlaps: Counter = field(default_factory=Counter)  # which files list the same match -> matches
     parts: list[tuple[str, LoadReport]] = field(default_factory=list)  # each file's own report
+    stale: int = 0  # matches to be scored with a Pinnacle price from after its feed went stale
 
     @property
     def duplicated(self) -> int:
@@ -127,6 +135,8 @@ class LoadReport:
             out.append(f"  {n} from {source}")
         for where, n in self.overlaps.most_common():
             out.append(f"duplicated: {n} match(es) in {where}")
+        if self.stale:
+            out.append("warning: " + stale_line(self.stale))
         return out
 
 
@@ -187,6 +197,15 @@ def price_families(price_source: str) -> list[int]:
             f"unknown price source '{price_source}'. Choose from {', '.join(PRICE_SOURCES)}."
         )
     return [_FAMILY[price_source]]
+
+
+def stale_line(n: int) -> str:
+    """What to say about matches that have a Pinnacle price from after its feed went stale."""
+    return (
+        f"{n:,} matches to be scored have a Pinnacle price dated {PINNACLE_STALE_FROM.isoformat()} "
+        "or later. From that day football-data.co.uk says Pinnacle's prices are out of date "
+        "against other bookmakers, so they are not a closing line."
+    )
 
 
 def _best_price(row: dict, include_earlier: bool, price_source: str) -> Odds | None:

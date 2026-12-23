@@ -8,9 +8,10 @@ from typer.testing import CliRunner
 from face_value.check import check_files, render
 from face_value.cli import app
 from face_value.plan import load_plan
+from face_value.simulate import SimConfig
 
 from .conftest import season_files, simulate_league, two_division_files
-from .test_plan import GOOD, write
+from .test_plan import GOOD, LATE, write
 
 runner = CliRunner()
 
@@ -203,3 +204,40 @@ def test_rows_that_cannot_be_used_are_counted_by_reason_and_a_file_of_none_is_a_
     empty.write_text("Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,PSCH,PSCD,PSCA\n")
     nothing = check_files([empty], warmup=10)
     assert not nothing.ok and any("E0_2223.csv: no usable rows" in p for p in nothing.all_problems)
+
+
+STALE = "80 matches to be scored have a Pinnacle price dated 2025-07-23 or later"
+
+
+def test_a_plan_refuses_files_it_would_score_against_pinnacle_prices_from_after_its_feed_went_stale(
+    late_files, tmp_path
+):
+    plan = load_plan(write(tmp_path, LATE))
+    window = {"score_from": plan.settings.score_from, "score_to": plan.settings.score_to}
+    result = check_files(late_files, warmup=10, plan=plan, **window)
+    assert not result.ok
+    (line,) = [p for p in result.problems if "Pinnacle price dated" in p]
+    assert line.startswith(STALE) and line.endswith(
+        "End the window before that day, or use another price source."
+    )
+    assert "football-data.co.uk says Pinnacle's prices are out of date" in line
+
+
+def test_without_a_plan_stale_pinnacle_prices_are_a_note_and_the_check_still_passes(late_files):
+    result = check_files(late_files, warmup=10, score_from=dt.date(2025, 8, 1))
+    assert result.ok and any(STALE in n for n in result.notes)
+    assert any(line.startswith("note    " + STALE) for line in render(result, 10))
+
+
+def test_a_window_that_ends_before_the_feed_went_stale_has_nothing_to_say_about_it(late_files):
+    result = check_files(late_files, warmup=10, score_to=dt.date(2025, 7, 22))
+    assert not any("Pinnacle price dated" in line for line in [*result.notes, *result.all_problems])
+
+
+def test_other_price_sources_are_not_held_to_the_day_pinnacle_went_stale(tmp_path):
+    config = SimConfig(teams=10, seasons=1, market_noise=0.4, start=dt.date(2025, 8, 9))
+    columns = ("AvgCH", "AvgCD", "AvgCA")
+    files = season_files(tmp_path, simulate_league(seed=5, config=config), columns=columns)
+    result = check_files(files, warmup=10, price_source="average", score_from=dt.date(2025, 8, 1))
+    assert result.ok
+    assert not any("Pinnacle price dated" in line for line in [*result.notes, *result.all_problems])

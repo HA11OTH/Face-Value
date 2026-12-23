@@ -11,8 +11,8 @@ import numpy as np
 import pytest
 
 from face_value import backtest
-from face_value.backtest import LeakError, season_from_date, walk_forward
-from face_value.data import Match, Odds
+from face_value.backtest import LeakError, season_from_date, stale_pinnacle, walk_forward
+from face_value.data import PINNACLE_STALE_FROM, Match, Odds
 from face_value.models import BaseRate, Elo, Poisson
 from face_value.simulate import SimConfig, backtest_of, simulate_league
 
@@ -337,3 +337,52 @@ def test_the_earlier_price_follows_its_match_through_a_subset_and_a_merge(both):
     assert all(np.allclose(table.sum(axis=1), 1.0) for table in part.early_market.values())
     nothing = bt.subset(~is_b)
     assert not nothing.has_early and nothing.early.shape == (nothing.n, 3)
+
+
+def _priced(day, source="Pinnacle closing", league="E0"):
+    odds = Odds(2.0, 3.4, 3.8, source, closing=True)
+    return Match(day, f"home {day}", f"away {day}", 1, 0, odds, league)
+
+
+def _days(first, n):
+    return [first + dt.timedelta(days=i) for i in range(n)]
+
+
+def test_a_pinnacle_price_from_the_day_its_feed_went_stale_counts_and_the_day_before_does_not():
+    one_day = dt.timedelta(days=1)
+    before, on = PINNACLE_STALE_FROM - one_day, PINNACLE_STALE_FROM
+    matches = [_priced(before), _priced(on), _priced(on + one_day)]
+    assert stale_pinnacle(matches, warmup=0) == 2
+    assert stale_pinnacle(matches[:1], warmup=0) == 0
+
+
+def test_only_matches_that_would_be_scored_are_counted_for_stale_prices():
+    matches = [_priced(d) for d in _days(PINNACLE_STALE_FROM, 6)]
+    assert stale_pinnacle(matches, warmup=0) == 6
+    assert stale_pinnacle(matches, warmup=2) == 4  # the warm up is never scored
+    day = PINNACLE_STALE_FROM
+    assert stale_pinnacle(matches, warmup=0, score_from=day + dt.timedelta(days=3)) == 3
+    assert stale_pinnacle(matches, warmup=0, score_to=day + dt.timedelta(days=1)) == 2
+    unpriced = [dataclasses.replace(m, odds=None) for m in matches]
+    assert stale_pinnacle(unpriced, warmup=0) == 0
+
+
+def test_each_league_has_its_own_warm_up_when_stale_prices_are_counted():
+    days = _days(PINNACLE_STALE_FROM, 4)
+    both = sorted(
+        [_priced(d, league="E0") for d in days] + [_priced(d, league="D1") for d in days],
+        key=lambda m: m.date,
+    )
+    assert stale_pinnacle(both, warmup=0) == 8
+    assert stale_pinnacle(both, warmup=3) == 2  # one match in each league is past a warm up of 3
+
+
+def test_only_a_price_that_came_from_pinnacle_is_counted_as_stale():
+    day = PINNACLE_STALE_FROM
+    mixed = [
+        _priced(day, "Pinnacle closing"),
+        _priced(day + dt.timedelta(days=1), "Pinnacle, taken before closing"),
+        _priced(day + dt.timedelta(days=2), "market average closing"),
+        _priced(day + dt.timedelta(days=3), "Bet365 closing"),
+    ]
+    assert stale_pinnacle(mixed, warmup=0) == 2

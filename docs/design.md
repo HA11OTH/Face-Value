@@ -23,6 +23,8 @@ A file named like `E0_1920.csv` (division, then the two years of the season) say
 
 A season is complete when n teams give n times n minus one matches, with n minus one at home and n minus one away for each team. That needs no table of teams or seasons. A season that fails it is a note, not a problem, because a season can be cut short, as the 2019/20 Ligue 1 season was. A team spelled two ways in one file shows up the same way, which is why the note names both counts.
 
+The site says that since 23 July 2025 its Pinnacle prices are out of date against other bookmakers', and people who use the files report that the Pinnacle columns stop in January 2026. A match scored against a price like that is not scored against a closing line. So a scored match with a Pinnacle price dated on or after that day is counted. A run with a plan refuses it, and `check` calls it a problem, and without a plan the load report and the run report carry a warning. `PINNACLE_STALE_FROM` in `data.py` holds the day. This has not been checked against the files themselves, since the site's terms rule out automated access, so it rests on the site's own notice and on others' reports.
+
 Each league is walked forward on its own and the leagues are merged by date only to be scored together. The warm up counts earlier matches of the same league. `--score-from` and `--score-to` bound the dates that are scored, and matches before the window still teach the models.
 
 ## Taking the margin out
@@ -46,6 +48,8 @@ All three are small on purpose, so that the result is about the scorer and the b
 ## Scoring and intervals
 
 Brier score and log loss decide the verdict. The ranked probability score is shown too, because it respects the order home, draw, away. All three are proper scores. Tests check that the true probabilities score best on each.
+
+The two scores give one answer by one rule, `overall` in `scoring.py`, which the run report and the real size check both use. A call is made only when both scores make it: both below zero is a model that beats the closing line, both above zero is one that is worse, and both holding zero is no detectable difference. Any other pairing is mixed, which includes one score that sees a gap and one that does not.
 
 For each match the model's score minus the closing line's gives a paired difference. The interval resamples whole calendar weeks, with the same weeks picked for every model, so matches played together stay together. The default is 2000 draws.
 
@@ -86,12 +90,14 @@ Because the truth is known, three things can be checked that real data cannot sh
 - The scorer says no difference when skill is equal, and says better or worse when one side is closer to the truth.
 - How large a gap it can see in a given number of matches.
 - Whole runs of the real models, with the known answer worked out from the true probabilities beside what the scorer measured.
+- How often the rule that decides is wrong, and how big a gap it can find, at the size of the first real run: five leagues over six seasons, pooled by calendar week, in sets of 600 with equal skill and 300 with a known lead (`scripts/real_size.py`, results in `docs/results_real_size.md`). The sets are made from their index and the seed alone, so the numbers do not depend on how many workers share the job.
 
 A model beating a simulated market says nothing about a real one. These checks are about the instrument.
 
 ## Known issues
 
 - The false alarm rate is close to its 5% target, and not proven to equal it. On 1,000 equal skill leagues the scorer called a difference in 5.6% of them, with a 95% range of 4.3% to 7.2%. That is consistent with 5%, and it also leaves room for an excess of up to about two points. An interval that only just clears zero is marginal. `scripts/false_alarm.py` reruns the check.
+- At the size of the first real run the rule that decides called a difference in 4.2% of 600 equal skill sets, with a 95% range of 2.8% to 6.1%, and said beats in 2.2%. That is what the scorer does when each match's forecast error is new. A real model that rates a team wrongly keeps doing so for weeks, so its score differences are linked from week to week, and an interval that resamples single weeks does not allow for that. The real false alarm rate could be higher than 4.2%. A simulation whose errors last from week to week would show by how much, and it is not built yet. Until it is, a "beats" verdict is a finding to be checked against the other criteria in the plan (the seasons one by one, other benchmarks and margin methods, and seasons held back), and not a conclusion on its own.
 - Weeks are resampled as whole units, which handles matches played together. It does not handle dependence between teams across weeks, which the simulated leagues do not have and real ones may.
 - The earlier price used for closing line value is a quote at a time the files do not state. A positive closing line value is a diagnostic and not a result.
 - The closing price is a benchmark and not something that can be traded at. Exchange commission and liquidity differ from the bookmaker odds in the files.

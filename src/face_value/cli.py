@@ -18,7 +18,7 @@ import typer
 
 from . import __version__
 from .analysis import Analysis, analyse
-from .backtest import LeakError, walk_forward
+from .backtest import LeakError, stale_pinnacle, walk_forward
 from .check import check_files, render
 from .data import PRICE_SOURCES, LoadReport, load_many
 from .edges import bet_rows, profit_path
@@ -329,6 +329,12 @@ def run(
             )
     matches, load = load_many(
         files, include_earlier=settings.include_earlier, price_source=settings.price_source
+    )
+    load.stale = stale_pinnacle(
+        matches,
+        warmup=settings.warmup,
+        score_from=settings.score_from,
+        score_to=settings.score_to,
     )
     for line in load.lines():
         typer.echo(line)
